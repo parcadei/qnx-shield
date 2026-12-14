@@ -41,7 +41,7 @@ static void test_warrants(void) {
     w.issued_ns       = 1000;
     w.expires_ns      = 50000;
     w.nonce           = 1;
-    w.max_speed_mps   = 2.6;
+    w.max_speed_mps   = 9.0;
     w.max_accel_mps2  = 8.0;
     w.safety_margin_m = 0.20;
     w.cbf_gamma       = 2.5;
@@ -51,7 +51,7 @@ static void test_warrants(void) {
     /* Valid warrant succeeds */
     assert(cbf_warrant_apply(&ctx, &w, 2000) == 0);
     assert(ctx.mode == SHIELD_MODE_CAGED_FAST);
-    assert(fabs(ctx.max_speed_mps - 2.6) < 1e-9);
+    assert(fabs(ctx.max_speed_mps - 9.0) < 1e-9);
     assert(ctx.stats.warrant_accepts == 1);
 
     /* Replay attack (same nonce) MUST fail */
@@ -521,15 +521,15 @@ static void test_parked_dead_center_drop(void) {
             cbf_shield_init(&ctx, 1, 2);
             shield_filter_io_t io = {0};
             shield_cmd_reply_t rep;
-            const double x = confined ? 3.9 : 0.0;
+            const double x = confined ? 11.4 : 0.0;
             io.state.x = x;
             if (confined) {
                 io.n_obstacles = 1;
-                io.obstacles[0] = (shield_obstacle_t){2.9, 0, 0, 0, 0.3};
+                io.obstacles[0] = (shield_obstacle_t){x - 1.0, 0, 0, 0, 0.3};
             }
             io.n_drops = 1;
             shield_drop_t *d = &io.drops[0];
-            *d = (shield_drop_t){x - 0.02 * offset, 0, 4.5, 0, 0, 0, 0.45};
+            *d = (shield_drop_t){x - 0.02 * offset, 0, 5.5, 0, 0, 0, 0.45};
             for (int step = 0; d->z > 0.0; ++step) {
                 io.cmd.timestamp_ns = (uint64_t)(step + 1) * 5000000ULL;
                 cbf_shield_filter(&ctx, &io, io.cmd.timestamp_ns, &rep);
@@ -541,8 +541,8 @@ static void test_parked_dead_center_drop(void) {
                 io.state.vy += rep.ay_safe * dt;
                 io.state.x += io.state.vx * dt;
                 io.state.y += io.state.vy * dt;
+                d->z += (d->vz - 0.5 * SHIELD_GRAVITY_MPS2 * dt) * dt;
                 d->vz -= SHIELD_GRAVITY_MPS2 * dt;
-                d->z += d->vz * dt;
             }
             double radius = ctx.robot_radius + d->radius;
             assert(fabs(x - d->x) < radius); /* Unfiltered stays parked. */
@@ -566,7 +566,7 @@ static void test_3d_overhead_drop_evasion(void) {
         io.obstacles[0] = (shield_obstacle_t){1.20, 0.0, 0.0, 0.0, 0.30};
         io.n_drops = 1;
         shield_drop_t *d = &io.drops[0];
-        *d = (shield_drop_t){0.0, 0.0, 4.5, 0.0, 0.0, 0.0, 0.45};
+        *d = (shield_drop_t){0.0, 0.0, 5.5, 0.0, 0.0, 0.0, 0.45};
         if (drift) {
             /* Arrange for a known time of flight and a landing near the origin. */
             const double flight = 0.80;
@@ -614,15 +614,18 @@ static void test_3d_overhead_drop_evasion(void) {
     cbf_shield_init(&ctx, 1, 2);
     shield_filter_io_t io = {0};
     shield_cmd_reply_t rep;
-    io.state.x = 3.4;
-    /* Non-centered sites still respect the normal lookahead cutoff. */
+    io.state.x = 10.9;
+    /* React immediately to non-centered drops from 5.5 m, but not above the 1.15 s horizon. */
     io.n_drops = 1;
-    io.drops[0] = (shield_drop_t){3.2, 0, 4.5, 0, 0, 0, 0.45};
+    io.drops[0] = (shield_drop_t){10.7, 0, 5.5, 0, 0, 0, 0.45};
+    cbf_shield_filter(&ctx, &io, 0, &rep);
+    assert(rep.clamped && rep.min_barrier_h < 0.0);
+    io.drops[0].z = 6.7;
     cbf_shield_filter(&ctx, &io, 0, &rep);
     assert(!rep.clamped && rep.min_barrier_h > 0.0);
     io.drops[0].z = 0.0;
     io.n_drops = UINT32_MAX;
-    io.drops[1] = (shield_drop_t){3.4, 0.0, 2.0, 0.0, 0.0, 0.0, 0.42};
+    io.drops[1] = (shield_drop_t){10.9, 0.0, 2.0, 0.0, 0.0, 0.0, 0.42};
     cbf_shield_filter(&ctx, &io, 0, &rep);
     assert(rep.ax_safe < 0.0 && ctx.stats.total_violations == 0);
     io.drops[1].z = 0.35;
@@ -637,6 +640,96 @@ static void test_3d_overhead_drop_evasion(void) {
     assert(rep.watchdog_active);
 }
 
+/* Full-speed approaches under the live warrants. The raw driver never
+ * releases the throttle, even during a drop or at the far end wall. */
+static void test_stadium(void) {
+    const double dt = 0.005, g = SHIELD_GRAVITY_MPS2;
+    const double flight = sqrt(2.0 * SHIELD_DROP_HEIGHT / g);
+    assert(SHIELD_DROP_HEIGHT == 5.5 && flight >= 1.05 && flight < 1.15);
+    for (int mode = 0; mode < 2; ++mode) {
+        for (int cond = 0; cond < 3; ++cond) {
+            cbf_shield_ctx_t ctx;
+            cbf_shield_init(&ctx, 1, 2);
+            assert(ctx.arena_half_w == 12 && ctx.arena_half_h == 8);
+            shield_warrant_128b_t w = {0};
+            w.requested_mode = (uint16_t)mode;
+            w.nonce = 1;
+            w.max_speed_mps = mode ? 9.0 : 6.0;
+            w.max_accel_mps2 = mode ? 15.0 : 12.0;
+            w.safety_margin_m = mode ? 0.20 : 0.35;
+            w.cbf_gamma = mode ? 2.6 : 2.2;
+            cbf_warrant_sign(&w, 1, 2);
+            assert(cbf_warrant_apply(&ctx, &w, 1) == 0);
+            shield_filter_io_t io = {0};
+            shield_cmd_reply_t rep;
+            io.cmd.ax = 3;
+            io.cmd.ay = -2;
+            io.friction_mu = cond == 2 ? 0.65 : cond == 1 ? 0.40 : 1.0;
+            cbf_shield_filter(&ctx, &io, 1, &rep);
+            assert(!rep.clamped && rep.ax_safe == 3 && rep.ay_safe == -2);
+            io.state.x = -7;
+            io.state.vx = w.max_speed_mps;
+            io.cmd.ax = 6;
+            io.cmd.ay = 0;
+            io.n_drops = 1;
+            shield_drop_t *d = &io.drops[0];
+            d->x = io.state.x + flight * io.state.vx;
+            d->radius = 0.42;
+            d->z = SHIELD_DROP_HEIGHT;
+            for (int step = 0; step < 1600; ++step) {
+                double t = step * dt;
+                io.wind_ax = cond == 2 ? 1.25 * sin(0.75 * t) : 0;
+                io.wind_ay = cond == 2 ? 1.45 * cos(0.55 * t) : 0;
+                io.cmd.timestamp_ns = (uint64_t)(step + 1) * 5000000ULL;
+                cbf_shield_filter(&ctx, &io, io.cmd.timestamp_ns, &rep);
+                assert(!rep.watchdog_active);
+                assert(hypot(rep.ax_safe, rep.ay_safe) <= w.max_accel_mps2 * io.friction_mu + 1e-6);
+                io.state.vx += (rep.ax_safe + io.wind_ax) * dt;
+                io.state.vy += (rep.ay_safe + io.wind_ay) * dt;
+                io.state.x += io.state.vx * dt;
+                io.state.y += io.state.vy * dt;
+                assert(fabs(io.state.x) <= 12 - ctx.robot_radius);
+                assert(fabs(io.state.y) <= 8 - ctx.robot_radius);
+                if (io.n_drops) {
+                    d->z += (d->vz - 0.5 * g * dt) * dt;
+                    d->vz -= g * dt;
+                    if (d->z <= 0) {
+                        assert(hypot(io.state.x - d->x, io.state.y) > d->radius + ctx.robot_radius);
+                        io.n_drops = 0;
+                    }
+                }
+            }
+            assert(io.n_drops == 0 && ctx.stats.total_violations == 0);
+            assert(io.state.x > 9.0); /* no permanent brake after the impact */
+        }
+    }
+    puts("[PASS] test_stadium: open drive, 5.5m drops and end walls (2 modes x 3 surfaces)");
+}
+
+static void test_straight_wall_approach(void) {
+    cbf_shield_ctx_t ctx;
+    cbf_shield_init(&ctx, 1, 2);
+    ctx.max_speed_mps = 6.0;
+    ctx.max_accel_mps2 = 12.0;
+    shield_filter_io_t io = {0};
+    io.state.x = -9;
+    io.state.y = -0.75;
+    io.cmd.ax = -6;
+    io.n_obstacles = 2;
+    io.obstacles[0] = (shield_obstacle_t){-8.5, 5.625, 0, 0, 0.26};
+    io.obstacles[1] = (shield_obstacle_t){-5.375, -2.5, 0, 0, 0.26};
+    for (int tick = 0; tick < 600; ++tick) {
+        shield_cmd_reply_t rep;
+        cbf_shield_filter(&ctx, &io, 0, &rep);
+        assert(fabs(rep.ay_safe) < 1e-9); /* no steering toward distant pylons */
+        io.state.vx += rep.ax_safe * 0.005;
+        io.state.x += io.state.vx * 0.005;
+        assert(io.state.x >= -12 + ctx.robot_radius);
+    }
+    assert(io.state.x < -11 && fabs(io.state.vx) < 0.1);
+    puts("[PASS] test_straight_wall_approach: no lateral drift");
+}
+
 int main(void) {
     uint64_t t0 = now_mono_ns();
     test_warrants();
@@ -647,6 +740,8 @@ int main(void) {
     test_env_conditions_wet_and_storm();
     test_parked_dead_center_drop();
     test_3d_overhead_drop_evasion();
+    test_stadium();
+    test_straight_wall_approach();
     double ms = (double)(now_mono_ns() - t0) / 1e6;
     printf("=== ALL QNX-SHIELD C99 CORE TESTS PASSED in %.1f ms ===\n", ms);
     return 0;

@@ -4,7 +4,7 @@
  * Pure C99, zero dynamic allocation, fixed-width packed structures shared across:
  *   - cbf_shield_resmgr (/dev/cbf_shield)  [safety APS partition, PROCMGR privileged]
  *   - ai_planner_untrusted                 [ai_untrusted APS partition, PROCMGR locked down]
- *   - plant_sim                            [1 kHz deterministic physics + telemetry]
+ *   - plant_sim                            [200 Hz deterministic physics + telemetry]
  *   - ham_guardian                         [QNX HAM entity supervision & auto-restart]
  */
 #ifndef QNX_SHIELD_PROTOCOL_H
@@ -21,14 +21,20 @@
 #define SHIELD_DEVICE_PATH      "/dev/cbf_shield"
 #define SHIELD_MAX_OBSTACLES    8
 #define SHIELD_MAX_DROPS        2
+#define SHIELD_ARENA_HALF_X     12.0
+#define SHIELD_ARENA_HALF_Y     8.0
+#define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
+#define SHIELD_COLLAB_SPEED     6.0
+#define SHIELD_CAGED_SPEED      9.0
+#define SHIELD_DROP_HEIGHT      5.5
 #define SHIELD_GRAVITY_MPS2     9.81
 #define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */
 #define SHIELD_WARRANT_VERSION  1u
 
 /* Safety operating envelopes (mode switches require a valid 128-byte Ring-0 Warrant) */
 typedef enum {
-    SHIELD_MODE_HUMAN_COLLAB = 0,  /* Strict speed (1.2 m/s), wide safety margin (0.45 m) */
-    SHIELD_MODE_CAGED_FAST   = 1,  /* Higher speed (2.8 m/s), tighter margin (0.20 m)     */
+    SHIELD_MODE_HUMAN_COLLAB = 0,  /* Collaborative warrant: 6 m/s, wide safety margin */
+    SHIELD_MODE_CAGED_FAST   = 1,  /* Caged warrant: 9 m/s, tighter safety margin     */
     SHIELD_MODE_ESTOP        = 2   /* Hard zero-energy braking regardless of AI command   */
 } shield_mode_t;
 

@@ -35,7 +35,8 @@
 
 #define MAX_CONSTRAINTS 32
 #define DYKSTRA_SWEEPS  16
-#define LOOKAHEAD_STEPS 12
+#define LOOKAHEAD_STEPS 18
+#define DROP_STEPS      23
 #define LOOKAHEAD_DT    0.05
 #define DROP_CENTER_M   0.05
 #define EPS_NORM        1e-9
@@ -170,10 +171,12 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
         ctx->stats.warrant_rejects++;
         return -8; /* non-zero reserved tail rejected */
     }
+    double speed_limit = w->requested_mode == SHIELD_MODE_CAGED_FAST
+                         ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
     /* Physical sanity & finiteness bounds on warrant parameters (blocks IEEE-754 NaN bypass) */
     if (!isfinite(w->max_speed_mps) || !isfinite(w->max_accel_mps2) ||
         !isfinite(w->safety_margin_m) || !isfinite(w->cbf_gamma) ||
-        w->max_speed_mps <= 0.0 || w->max_speed_mps > 5.0 ||
+        w->max_speed_mps <= 0.0 || w->max_speed_mps > speed_limit ||
         w->max_accel_mps2 <= 0.0 || w->max_accel_mps2 > 15.0 ||
         w->safety_margin_m < 0.05 || w->safety_margin_m > 2.0 ||
         w->cbf_gamma <= 0.0 || w->cbf_gamma > 20.0) {
@@ -196,10 +199,10 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
 void cbf_shield_init(cbf_shield_ctx_t *ctx, uint64_t key_lo, uint64_t key_hi) {
     if (!ctx) return;
     memset(ctx, 0, sizeof(*ctx));
-    ctx->arena_half_w    = 4.5;
-    ctx->arena_half_h    = 3.0;
+    ctx->arena_half_w    = SHIELD_ARENA_HALF_X;
+    ctx->arena_half_h    = SHIELD_ARENA_HALF_Y;
     ctx->robot_radius    = 0.25;
-    ctx->max_speed_mps   = 1.6;
+    ctx->max_speed_mps   = 1.6; /* Conservative boot ceiling until the plant presents a signed warrant. */
     ctx->max_accel_mps2  = 6.0;
     ctx->safety_margin_m = 0.35;
     ctx->cbf_k1          = 4.5;
@@ -271,11 +274,11 @@ static void solve_cbf_qp_dykstra(
 }
 
 /*
- * Receding-horizon multi-object lookahead rollout (12 steps x 0.05 s = 0.60 s).
- * Forward-simulates the robot (under candidate acceleration for 0.30 s then coasting,
+ * Receding-horizon multi-object lookahead rollout (18 steps x 0.05 s = 0.90 s).
+ * Forward-simulates the robot (under candidate acceleration for 0.45 s then coasting,
  * speed-clamped to max_speed_mps) and all moving obstacles with arena wall bounces.
  * Returns the minimum physical clearance (meters) across all obstacles and arena walls.
- * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(12 * n_obs)).
+ * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(23 * n_obs)).
  */
 static double rollout_min_clearance(
     const cbf_shield_ctx_t *ctx,
@@ -314,8 +317,10 @@ static double rollout_min_clearance(
     const double dt = LOOKAHEAD_DT;
     const double vmax = ctx->max_speed_mps;
 
-    for (int step = 1; step <= LOOKAHEAD_STEPS; ++step) {
-        if (step <= 6) {
+    /* Extend only airborne rollouts through the full ballistic horizon. */
+    int steps = n_active_drops ? DROP_STEPS : LOOKAHEAD_STEPS;
+    for (int step = 1; step <= steps; ++step) {
+        if (step <= 9) {
             rvx += ux * dt;
             rvy += uy * dt;
         }
@@ -338,8 +343,12 @@ static double rollout_min_clearance(
         for (uint32_t i = 0; i < n_obs; ++i) {
             ox[i] += ovx[i] * dt;
             oy[i] += ovy[i] * dt;
-            double lim_x = ctx->arena_half_w - orad[i];
-            double lim_y = ctx->arena_half_h - orad[i];
+            /* Patrols turn before the perimeter bypass lane. External
+             * observations already outside it use the physical wall. */
+            double lim_x = ctx->arena_half_w - SHIELD_PATROL_INSET;
+            double lim_y = ctx->arena_half_h - SHIELD_PATROL_INSET;
+            if (fabs(obs[i].x) > lim_x) lim_x = ctx->arena_half_w - orad[i];
+            if (fabs(obs[i].y) > lim_y) lim_y = ctx->arena_half_h - orad[i];
             if (ox[i] > lim_x) {
                 ox[i] = 2.0 * lim_x - ox[i];
                 ovx[i] = -ovx[i];
@@ -364,7 +373,8 @@ static double rollout_min_clearance(
         }
         for (uint32_t i = 0; i < n_active_drops; ++i) {
             const impact_t *p = &impacts[i];
-            if (step * dt < fmax(0.0, p->t_drop - 0.15)) continue;
+            /* The crate shatters at impact; it is not a permanent pillar. */
+            if (step * dt < p->t_drop - 0.05 || step * dt > p->t_drop + dt) continue;
             double oc = hypot(rx - p->x, ry - p->y) - (p->radius + ctx->robot_radius);
             if (oc < min_clear) min_clear = oc;
             if (oc < worst_obs_clear) {
@@ -521,7 +531,7 @@ void cbf_shield_filter(
             break;
         }
         /* Start a centered escape immediately, even outside the usual horizon. */
-        if (t_drop > 0.70 && hypot(px - x_land, py - y_land) >= DROP_CENTER_M) continue;
+        if (t_drop > DROP_STEPS * LOOKAHEAD_DT && hypot(px - x_land, py - y_land) >= DROP_CENTER_M) continue;
         impacts[n_active_drops++] = (impact_t){x_land, y_land, d->radius, t_drop, d->z};
     }
     if (bad_obstacle && !watchdog_tripped) {
@@ -549,7 +559,7 @@ void cbf_shield_filter(
     int m = 0;
     double min_h = 1e9;
     double min_phys_clear = 1e9;
-    const double wall_pad = ctx->robot_radius + 0.15;
+    const double wall_pad = ctx->robot_radius + fmax(0.40, eff_margin);
 
     /* 1. Arena boundary HOCBF + Directional-KE constraints (4 walls) */
     const double wall_d[4] = {
@@ -566,6 +576,7 @@ void cbf_shield_filter(
     };
     const double wall_nx[4] = {-1.0, +1.0,  0.0,  0.0};
     const double wall_ny[4] = { 0.0,  0.0, -1.0, +1.0};
+    double wall_ke[4];
     int n_confining_walls = 0;
     for (int w = 0; w < 4 && m < MAX_CONSTRAINTS; ++w) {
         double d = wall_d[w];
@@ -574,13 +585,20 @@ void cbf_shield_filter(
         if (wall_phys[w] < min_phys_clear) min_phys_clear = wall_phys[w];
         double v_n = vx * wall_nx[w] + vy * wall_ny[w]; /* >0 moving away from wall */
         double v_toward = (v_n < 0.0) ? -v_n : 0.0;
-        double h_ke = d - (v_toward * v_toward) / (2.0 * eff_a_brake);
+        double wind_n = wall_nx[w] * wind_ax + wall_ny[w] * wind_ay;
+        /* Reserve traction on the orthogonal axis for corner approaches. */
+        double braking = fmax(0.1, 0.80 * eff_a_brake + fmin(0.0, wind_n));
+        /* Surface changes take effect in one tick. Even on dry pavement
+         * retain enough runway for a switch to the wet (mu=0.40) preset. */
+        braking = fmin(braking, 0.80 * 0.40 * a_brake);
+        double h_ke = d - (v_toward * v_toward) / (2.0 * braking);
         /* Linear constraint: n . u >= -k1 * v_n - k2 * d  AND directional KE braking */
         double rhs_hocbf = -ctx->cbf_k1 * v_n - ctx->cbf_k2 * d;
         double rhs_ke    = (v_toward > 0.0) ? ((v_toward * v_toward) / (2.0 * fmax(d, 0.03)) - 3.5 * h_ke) : -1e6;
+        wall_ke[w] = rhs_ke - wind_n;
         hs[m].ax  = wall_nx[w];
         hs[m].ay  = wall_ny[w];
-        hs[m].rhs = fmax(rhs_hocbf, rhs_ke) - (hs[m].ax * wind_ax + hs[m].ay * wind_ay);
+        hs[m].rhs = fmax(rhs_hocbf, rhs_ke) - wind_n;
         m++;
     }
 
@@ -800,6 +818,16 @@ void cbf_shield_filter(
             for (int i = 0; i < m; ++i)
                 max_viol = fmax(max_viol, hs[i].rhs - hs[i].ax * u_safe_x - hs[i].ay * u_safe_y);
         }
+        if (max_viol > 1e-3 && !bad_obstacle) {
+            /* High-order damping can demand more than the entire actuator
+             * along one wall. Preserve directional stopping distance first:
+             * braking along -v wastes traction on the parallel component. */
+            for (int i = 0; i < 4; ++i) hs[i].rhs = wall_ke[i];
+            solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, eff_a_max, &u_safe_x, &u_safe_y);
+            max_viol = 0.0;
+            for (int i = 0; i < m; ++i)
+                max_viol = fmax(max_viol, hs[i].rhs - hs[i].ax * u_safe_x - hs[i].ay * u_safe_y);
+        }
         if (max_viol > 1e-3 || !isfinite(u_safe_x) || !isfinite(u_safe_y)) {
             infeasible_brake = 1;
             double v_norm = hypot(vx, vy);
@@ -831,13 +859,11 @@ void cbf_shield_filter(
         }
     }
 
-    /*
-     * 4. Receding-Horizon Multi-Object Lookahead Rollout (0.60 s = 12 x 0.05 s):
-     *    Prevents myopic 1-step dodges from stepping into a secondary moving obstacle
-     *    or pincer trap. Strictly gated on !infeasible_brake so every candidate is
-     *    projected through the 1-step HOCBF-QP and verified feasible (<= 1e-3).
-     */
-    if (!infeasible_brake && !bad_obstacle && ctx->mode != SHIELD_MODE_ESTOP && use_lookahead) {
+    /* A radial stopping constraint may be impossible even when a lateral
+     * escape exists. In that case compare against the fail-closed brake,
+     * enforcing walls, speed and traction and scoring ALL physical bodies.
+     * Never discard a feasible ground constraint set for extra clearance. */
+    if (!bad_obstacle && ctx->mode != SHIELD_MODE_ESTOP && use_lookahead) {
         uint32_t threat_idx = 0u;
         double base_obs_clear = 1e9;
         double base_clear = rollout_min_clearance(
@@ -847,7 +873,15 @@ void cbf_shield_filter(
         double obs_thresh = (n_closing >= 2 || (n_closing >= 1 && n_confining_walls >= 1))
                             ? (eff_margin + 0.45)
                             : (eff_margin + 0.25);
-        if (base_obs_clear < obs_thresh || base_clear < eff_margin) {
+        /* A wall alone needs only the continuous normal brake above. A
+         * tangent based on an unrelated distant obstacle would cross-steer
+         * a perfectly straight manual approach. */
+        if (base_obs_clear < obs_thresh) {
+            int rows = m;
+            if (infeasible_brake) {
+                rows = obstacle_start;
+                if (ground_m > obstacle_end) hs[rows++] = hs[obstacle_end];
+            }
             double drx, dry;
             if (threat_idx < n_obs) {
                 drx = px - io->obstacles[threat_idx].x;
@@ -899,10 +933,10 @@ void cbf_shield_filter(
             for (int k = 1; k < 9; ++k) {
                 double cx = cand_x[k];
                 double cy = cand_y[k];
-                solve_cbf_qp_dykstra(cx, cy, hs, m, am, &cx, &cy);
+                solve_cbf_qp_dykstra(cx, cy, hs, rows, am, &cx, &cy);
                 if (!isfinite(cx) || !isfinite(cy)) continue;
                 double c_viol = 0.0;
-                for (int j = 0; j < m; ++j) {
+                for (int j = 0; j < rows; ++j) {
                     double v = hs[j].rhs - (hs[j].ax * cx + hs[j].ay * cy);
                     if (v > c_viol) c_viol = v;
                 }

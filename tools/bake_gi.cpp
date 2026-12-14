@@ -22,8 +22,8 @@
 namespace {
 using std::uint32_t;
 using std::uint64_t;
-constexpr int width = 256, height = 256, nx = 16, ny = 8, nz = 12;
-constexpr int floorSpp = 256, probeSpp = 768, bounces = 3;
+constexpr int width = 512, height = 512, nx = 24, ny = 8, nz = 16;
+constexpr int floorSpp = 128, probeSpp = 768, bounces = 3;
 constexpr uint32_t seed = 0x7c31b52d;
 constexpr float pi = std::numbers::pi_v<float>, epsilon = 0.0001f;
 enum Axis { X, Y, Z };
@@ -38,7 +38,8 @@ struct Vec {
     constexpr Vec operator*(float k) const { return {x*k, y*k, z*k}; }
 };
 
-constexpr Vec low{-4.8f, 0, -3.3f}, high{4.8f, 5, 3.3f};
+constexpr Vec low{-12, 0, -8}, high{12, 7, 8};
+constexpr float panelX = 1.5f, panelZ = 1.f;
 constexpr Vec concrete{.12f,.13f,.15f}, deck{.08f,.09f,.11f}, slate{.14f,.16f,.19f};
 constexpr Vec steel{.10f,.11f,.13f}, curb{.24f,.26f,.29f};
 constexpr Vec white{.68f,.80f,1}, cyan{.06f,.85f,.68f}, amber{1,.45f,.04f};
@@ -82,7 +83,7 @@ struct Bank {
 };
 
 constexpr int bankCount = 11, maxSolids = 32;
-constexpr float pierDepth = .28f, trussBottom = 4.35f;
+constexpr float pierDepth = .28f, trussBottom = 6.1f;
 // Six room faces are implicit in trace(). The flat array holds the
 // other 27 solids; the 28 wall emitters lie flush with the room faces.
 struct Scene {
@@ -118,21 +119,21 @@ struct Scene {
             int count = a == X ? 3 : 4;
             float pitch = 2*high[t]/count;
             for (int i=1; i<count; ++i)
-                trim(i*pitch-high[t], .16f, pierDepth, 5, slate);
+                trim(i*pitch-high[t], .16f, pierDepth, high.y, slate);
             if (a == X) for (float k : {-1.f,1.f})
-                trim(k*(high[t]-pierDepth/2), pierDepth/2, pierDepth, 5, slate);
+                trim(k*(high[t]-pierDepth/2), pierDepth/2, pierDepth, high.y, slate);
             clusters[group++] = {first,size};
-            bank(a,wall,-s,3.94f,.10f,pitch,pitch-.64f,count,cyan*6.6f);
-            bank(a,wall,-s,.56f,.17f,pitch,pitch-.96f,count,amber*5.8f);
+            bank(a,wall,-s,5.6f,.18f,pitch,pitch-.64f,count,cyan*6.6f);
+            bank(a,wall,-s,.7f,.22f,pitch,pitch-.96f,count,amber*5.8f);
         }
         int first = size;
-        for (float z : {-2.2f,-.75f,.75f,2.2f})
-            box({low.x,trussBottom,z-.09f},{high.x,4.70f,z+.09f},steel);
-        for (float x : {-3.4f,3.4f})
-            box({x-.09f,4.45f,low.z},{x+.09f,4.72f,high.z},steel);
-        for (float z : {-1.48f,0.f,1.48f}) {
-            box({-3.8f,4.96f,z-.29f},{3.8f,5,z+.29f},deck);
-            bank(Y,4.96f,-1,z,.58f,8,7.6f,1,white*11.7f);
+        for (float z : {-5.6f,-1.8f,1.8f,5.6f})
+            box({low.x,trussBottom,z-.09f},{high.x,6.55f,z+.09f},steel);
+        for (float x : {-8.5f,8.5f})
+            box({x-.09f,6.25f,low.z},{x+.09f,6.59f,high.z},steel);
+        for (float z : {-3.75f,0.f,3.75f}) {
+            box({-10.f,6.96f,z-.55f},{10.f,high.y,z+.55f},deck);
+            bank(Y,6.96f,-1,z,1.1f,21,20,1,white*12.f);
         }
         clusters[group] = {first,size};
     }
@@ -228,7 +229,7 @@ Hit trace(Vec p, Vec d) {
         if (axis == Y) {
             rho = deck;
             if (d.y < 0) {
-                float u = q.x/1.2f, v = q.z/1.1f;
+                float u = q.x/panelX, v = q.z/panelZ;
                 float seam = std::min(std::abs(u-std::round(u)),std::abs(v-std::round(v)));
                 rho = concrete * (seam < .006f ? .78f : 1.f);
             }
@@ -469,7 +470,57 @@ Pixel bake(Vec p, int index) {
     return {lighting + sum*(1.f/spp),float(open)/spp};
 }
 
-void render(std::span<Pixel> floor, std::span<Pixel> probes, unsigned threads) {
+using Material = std::array<std::uint8_t,4>;
+static_assert(sizeof(Material) == 4);
+
+// Smooth value noise in panel coordinates, with a separate integer hash
+// per octave so the brush, aggregate and pitting do not share a lattice.
+float noise(float x, float y, uint32_t salt) {
+    int ix = int(std::floor(x)), iy = int(std::floor(y));
+    auto value = [&](int dx, int dy) {
+        uint32_t h = uint32_t(ix+dx)*0x9e3779b9u ^ uint32_t(iy+dy)*0x85ebca6bu ^ salt ^ seed;
+        h ^= h >> 16;
+        h *= 0x7feb352du;
+        h ^= h >> 15;
+        h *= 0x846ca68bu;
+        h ^= h >> 16;
+        return (h >> 8) * 0x1p-23f - 1;
+    };
+    auto smooth = [](float t) { return t*t*(3-2*t); };
+    float u = smooth(x-ix), v = smooth(y-iy);
+    return std::lerp(std::lerp(value(0,0),value(1,0),u),
+                     std::lerp(value(0,1),value(1,1),u),v);
+}
+
+Material material(float x, float z) {
+    // Sixteen panels on each axis; use world-space derivatives to account
+    // for the non-square texels. Preserve a crisp two-texel beveled joint.
+    float u = x/panelX, v = z/panelZ;
+    float tile = noise(std::floor(u),std::floor(v),1);
+    struct SampledSurface { float height, seam, grain, brush; };
+    auto relief = [](float s, float t) {
+        float edge = std::min(std::abs(s-std::round(s)),std::abs(t-std::round(t)));
+        float seam = std::max(0.f,1-edge*18);
+        float grain = noise(s*32-.5f,t*32-.5f,2);
+        float brush = noise(s*3,t*32-.5f,3);
+        float pits = std::max(0.f,-grain-.65f);
+        float depth = .0022f*grain + .0028f*brush - .006f*pits - .012f*seam*seam;
+        return SampledSurface{depth,seam,grain,brush};
+    };
+    constexpr float delta = .5f/32;
+    float dx = (relief(u-delta,v).height-relief(u+delta,v).height)/(2*delta*panelX);
+    float dz = (relief(u,v-delta).height-relief(u,v+delta).height)/(2*delta*panelZ);
+    auto [depth,seam,grain,brush] = relief(u,v);
+    float inv = .5f/std::sqrt(1+dx*dx+dz*dz);
+    float wear = std::max(0.f,noise(1.7f*u,1.7f*v,4)+.3f*grain-.3f);
+    float mask = seam*(1.30f+.20f*grain) + .45f*wear;
+    float roughness = .53f+.08f*tile+.08f*grain+.06f*brush+.23f*seam-.16f*wear;
+    auto byte = [](float f) { return std::uint8_t(std::clamp(f,0.f,1.f)*255+.5f); };
+    return {byte(.5f+dx*inv),byte(.5f+dz*inv),byte(roughness),byte(mask)};
+}
+
+void render(std::span<Pixel> floor, std::span<Pixel> probes,
+            std::span<Material> pbr, unsigned threads) {
     initSequence();
     std::atomic<int> next{0};
     std::vector<std::jthread> workers;
@@ -479,18 +530,19 @@ void render(std::span<Pixel> floor, std::span<Pixel> probes, unsigned threads) {
             int row = next.fetch_add(1,std::memory_order_relaxed);
             if (row >= height+ny*nz) break;
             if (row < height) {
-                float z = low.z + (row+.5f)/height*6.6f;
+                float z = low.z + (row+.5f)/height*(high.z-low.z);
                 for (int u=0; u<width; ++u) {
-                    float x = low.x + (u+.5f)/width*9.6f;
+                    float x = low.x + (u+.5f)/width*(high.x-low.x);
                     int i = row*width+u;
+                    pbr[i] = material(x,z);
                     floor[i] = bake<false>({x,.005f,z},i);
                 }
             } else {
                 int slice = row-height;
-                float y = (slice%ny+.5f)/ny*5;
-                float z = low.z + (slice/ny+.5f)/nz*6.6f;
+                float y = (slice%ny+.5f)/ny*high.y;
+                float z = low.z + (slice/ny+.5f)/nz*(high.z-low.z);
                 for (int u=0; u<nx; ++u) {
-                    float x = low.x + (u+.5f)/nx*9.6f;
+                    float x = low.x + (u+.5f)/nx*(high.x-low.x);
                     int i = slice*nx+u;
                     probes[i] = bake<true>({x,y,z},width*height+i);
                 }
@@ -587,7 +639,11 @@ int main() try {
     auto start = Clock::now();
     unsigned threads = std::max(1u,std::thread::hardware_concurrency());
     std::vector<Pixel> floor(width*height), probes(nx*ny*nz);
-    render(floor,probes,threads);
+    std::vector<Material> pbr(width*height);
+    render(floor,probes,pbr,threads);
+    auto surface = std::as_bytes(std::span(pbr));
+    auto pbrHash = sha256(surface);
+    writeFile("bay_floor_pbr.bin",surface.data(),surface.size());
     auto floorStats = stats(floor,"ao"), probeStats = stats(probes,"vis");
     auto pixels = std::as_bytes(std::span(floor)), cells = std::as_bytes(std::span(probes));
     auto floorHash = sha256(pixels), probeHash = sha256(cells);
@@ -599,10 +655,8 @@ int main() try {
   "generator": "tools/bake_gi.cpp",
   "seed": )" << seed << R"(,
   "bounces": )" << bounces << R"(,
-  "threads": )" << threads << R"(,
-  "bake_ms": )" << ms << R"(,
   "bay_bounds": {
-    "min": [-4.8, 0.0, -3.3], "max": [4.8, 5.0, 3.3], "size": [9.6, 5.0, 6.6]
+    "min": [-12, 0, -8], "max": [12, 7, 8], "size": [24, 7, 16]
   },
   "lightmap": {
     "file": "bay_lightmap.bin",
@@ -612,9 +666,20 @@ int main() try {
     "samples_per_texel": )" << floorSpp << R"(,
     "irradiance_convention": "E_over_pi_linear_hdr",
     "alpha_channel": "hemispheric_ao",
-    "uv_mapping": "u=(x+4.8)/9.6, v=(z+3.3)/6.6",
+    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
     "stats": )" << floorStats << R"(,
     "sha256": ")" << floorHash << R"("
+  },
+  "floor_pbr": {
+    "file": "bay_floor_pbr.bin",
+    "width": )" << width << R"(, "height": )" << height << R"(,
+    "channels": 4, "format": "RGBA8",
+    "bytes": )" << surface.size() << R"(,
+    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
+    "normal_xy": "RG * 2 - 1; tangent +X, bitangent +Z",
+    "roughness": "B", "seam_wear": "A",
+    "panel_m": [1.5, 1.0],
+    "sha256": ")" << pbrHash << R"("
   },
   "probes": {
     "file": "bay_probes.bin",
@@ -623,7 +688,7 @@ int main() try {
     "layout": "((z * ny + y) * nx + x) * 4",
     "bytes": )" << cells.size() << R"(,
     "samples_per_probe": )" << probeSpp << R"(,
-    "uvw_mapping": "u=(x+4.8)/9.6, v=y/5.0, w=(z+3.3)/6.6",
+    "uvw_mapping": "u=(x+12)/24, v=y/7, w=(z+8)/16",
     "stats": )" << probeStats << R"(,
     "sha256": ")" << probeHash << R"("
   }
@@ -632,6 +697,7 @@ int main() try {
     auto json = meta.str();
     writeFile("gi_meta.json",json.data(),json.size());
     std::cout << json;
+    std::cerr << "Baked with " << threads << " threads in " << ms << " ms" << std::endl;
 } catch (const std::exception& e) {
     std::cerr << "Bake failed: " << e.what() << '\n';
     return 1;
