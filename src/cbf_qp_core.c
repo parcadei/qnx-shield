@@ -74,6 +74,48 @@ static void compute_warrant_mac(
     *out_hi = mix64(h2 ^ key_lo);
 }
 
+int cbf_ct_memeq16(const void *a, const void *b) {
+    if (!a || !b) return 0;
+    uint64_t a0 = 0ULL, a1 = 0ULL, b0 = 0ULL, b1 = 0ULL;
+    const uint8_t *pa = (const uint8_t *)a;
+    const uint8_t *pb = (const uint8_t *)b;
+    memcpy(&a0, pa, sizeof(a0));
+    memcpy(&a1, pa + 8, sizeof(a1));
+    memcpy(&b0, pb, sizeof(b0));
+    memcpy(&b1, pb + 8, sizeof(b1));
+
+    uint64_t d0 = a0 ^ b0;
+    uint64_t d1 = a1 ^ b1;
+    uint64_t diff = 0ULL;
+
+#if defined(__x86_64__)
+    /*
+     * Surgical x86_64 inline assembly: branchless OR + opaque compiler barrier
+     * prevents the optimizer from splitting d0/d1 into early-exit branches.
+     */
+    __asm__ volatile(
+        "orq %2, %0"
+        : "=r"(diff)
+        : "0"(d0), "r"(d1)
+        : "cc"
+    );
+#elif defined(__aarch64__)
+    /*
+     * Surgical ARM64 inline assembly: branchless 64-bit ORR + opaque compiler barrier
+     * prevents the optimizer from introducing a timing side-channel on d0 vs d1.
+     */
+    __asm__ volatile(
+        "orr %0, %1, %2"
+        : "=r"(diff)
+        : "r"(d0), "r"(d1)
+    );
+#else
+    volatile uint64_t vdiff = d0 | d1;
+    diff = vdiff;
+#endif
+    return (diff == 0ULL) ? 1 : 0;
+}
+
 void cbf_warrant_sign(shield_warrant_128b_t *w, uint64_t key_lo, uint64_t key_hi) {
     if (!w) return;
     w->magic = SHIELD_WARRANT_MAGIC;
@@ -102,9 +144,10 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
     }
     uint64_t exp_lo = 0, exp_hi = 0;
     compute_warrant_mac(w, ctx->warrant_key_lo, ctx->warrant_key_hi, &exp_lo, &exp_hi);
-    /* Constant-time MAC comparison */
-    uint64_t diff = (exp_lo ^ w->mac_lo) | (exp_hi ^ w->mac_hi);
-    if (diff != 0) {
+    /* Constant-time 16-byte MAC comparison with __asm__ volatile barrier */
+    uint64_t exp_mac[2] = { exp_lo, exp_hi };
+    uint64_t got_mac[2] = { w->mac_lo, w->mac_hi };
+    if (!cbf_ct_memeq16(exp_mac, got_mac)) {
         ctx->stats.warrant_rejects++;
         return -6; /* invalid MAC */
     }
@@ -391,7 +434,7 @@ void cbf_shield_filter(
     double u_safe_y = u_des_y;
     solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, ctx->max_accel_mps2, &u_safe_x, &u_safe_y);
 
-    /* BT-118 Infeasibility Fail-Closed Guard: check residual halfspace violation */
+    /* Infeasibility Fail-Closed Guard: check residual halfspace violation */
     int infeasible_brake = 0;
     double max_viol = 0.0;
     for (int i = 0; i < m; ++i) {

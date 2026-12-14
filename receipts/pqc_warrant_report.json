@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "component": "qnx_shield_pqc_lms_wots_warrant_verifier",
+  "standard": "NIST SP 800-208 / RFC 8554 LMS-SHA256 / WOTS+ (w=16, n=32B, p=67, H=4)",
+  "platform": "QNX 8.0.0 x86pc",
+  "arch": "x86_64",
+  "rdcycle_source": "lfence; rdtsc",
+  "rdcycle_freq_hz": 0,
+  "all_invariants_passed": true,
+  "sha256_fips180_4_kat_passed": true,
+  "parameters": {
+    "hash_primitive": "FIPS 180-4 SHA-256",
+    "hash_bytes": 32,
+    "winternitz_base_w": 16,
+    "winternitz_bits": 4,
+    "message_chains": 64,
+    "checksum_chains": 3,
+    "total_wots_chains": 67,
+    "merkle_height": 4,
+    "max_leaves": 16,
+    "signature_bytes": 2312,
+    "pqc_warrant_bytes": 2440,
+    "robot_pubkey_bytes": 48,
+    "robot_private_key_bytes": 0,
+    "merkle_root_pubkey_sha256": "193d0fe95fbc9ede8bdd85d41c4bba190e849db85a4d648b638180892f6a0c5a"
+  },
+  "lifecycle_proof": {
+    "keygen_ms": 17.171,
+    "sign_avg_us": 596.753,
+    "valid_leaves_verified": 16,
+    "valid_leaves_total": 16,
+    "key_exhaustion_17th_leaf_rejected": true,
+    "rejected_attack_leaves_state_untouched": true
+  },
+  "verify_latency": {
+    "samples": 256,
+    "us": {
+      "p50": 504.950,
+      "p95": 640.935,
+      "p99": 701.929,
+      "max": 840.916
+    },
+    "rdcycle_ticks": {
+      "p50": 506000,
+      "p95": 641000,
+      "p99": 703000,
+      "max": 851000
+    }
+  },
+  "forgery_and_replay_suite": {
+    "total_attacks": 640,
+    "total_rejected": 640,
+    "accepted_forgeries": 0,
+    "rejection_rate_pct": 100.00,
+    "suite_wall_ms": 312.237,
+    "categories": {
+      "warrant_payload_bitflips": {"attacks": 128, "rejected": 128},
+      "wots_chain_bitflips": {"attacks": 268, "rejected": 268},
+      "merkle_auth_path_bitflips": {"attacks": 128, "rejected": 128},
+      "randomizer_c_bitflips": {"attacks": 32, "rejected": 32},
+      "merkle_root_pk_bitflips": {"attacks": 32, "rejected": 32},
+      "leaf_idx_and_reserved_tamper": {"attacks": 32, "rejected": 32},
+      "monotonic_leaf_replay": {"attacks": 16, "rejected": 16},
+      "metadata_expiry_and_transplant": {"attacks": 4, "rejected": 4}
+    }
+  }
+}

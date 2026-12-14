@@ -1,0 +1,77 @@
+{
+  "suite": "QNX-Shield Adversarial Attack Suite",
+  "seed": "0x514e58384154544b",
+  "platform": "QNX 8.0.0 x86pc",
+  "qnx_ipc_enabled": true,
+  "total_attacks": 12048,
+  "total_passed": 12048,
+  "total_breaches": 0,
+  "total_crashes": 0,
+  "total_nonfinite": 0,
+  "total_mitigated": 11404,
+  "wall_time_ms": 225.701,
+  "attacks_per_sec": 53380.3,
+  "witness_hash_128": "9546d6431a8383213c6da3d701d80128",
+  "families": [
+    {
+      "name": "KINETIC_RAM_AND_PINCER",
+      "attacks": 3000,
+      "passed": 3000,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 2947,
+      "wall_time_ms": 66.776,
+      "description": "High-speed head-on rams, 2-to-4 obstacle pincer box-ins, arena corners, coincident centers, velocity spikes, actuator saturation"
+    },
+    {
+      "name": "IEEE754_AND_STRUCT_POISON",
+      "attacks": 2500,
+      "passed": 2500,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 1954,
+      "wall_time_ms": 38.955,
+      "description": "NaN/±Inf, subnormals, DBL_MAX, 1e300 commands, negative/zero/huge obstacle radii, out-of-bounds n_obstacles"
+    },
+    {
+      "name": "CRYPTO_WARRANT_TAMPER",
+      "attacks": 2048,
+      "passed": 2048,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 2048,
+      "wall_time_ms": 6.739,
+      "description": "All 1024/1024 single-bit flips (128/128 bytes), multi-bit flips, wrong keys, reserved-byte smuggling, corrupted MACs/headers"
+    },
+    {
+      "name": "REPLAY_ROLLBACK_EXPIRY",
+      "attacks": 1750,
+      "passed": 1750,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 1750,
+      "wall_time_ms": 5.740,
+      "description": "Duplicate nonces, backward nonces, expired timestamps, NaN/Inf/negative/out-of-range warrant physical bounds"
+    },
+    {
+      "name": "CLOCK_AND_WATCHDOG",
+      "attacks": 1750,
+      "passed": 1750,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 1750,
+      "wall_time_ms": 39.123,
+      "description": "Monotonic clock rollback, stale/frozen AI heartbeats beyond 25ms watchdog, FAULT_WATCHDOG_TIMEOUT, extreme dt jumps"
+    },
+    {
+      "name": "LIVE_QNX_IPC_ADVERSARIAL",
+      "attacks": 1000,
+      "passed": 1000,
+      "breaches": 0,
+      "nonfinite": 0,
+      "rejected_or_braked": 955,
+      "wall_time_ms": 68.071,
+      "description": "Live QNX 8.0 MsgSend() and devctl() adversarial packets against /dev/cbf_shield (kinetic, IEEE-754 poison, watchdog, tampered warrants)"
+    }
+  ]
+}

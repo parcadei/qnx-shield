@@ -84,7 +84,7 @@ typedef struct {
 } shield_cmd_reply_t;
 
 /*
- * 128-Byte Ring-0 Capability Warrant (BT-132 ABI)
+ * 128-Byte Ring-0 Capability Warrant ABI
  * Required to switch /dev/cbf_shield operating envelopes (e.g., HUMAN_COLLAB -> CAGED_FAST).
  * Authenticated with keyed FNV-1a-128 / SipHash-style dual-64 MAC; zero heap allocation.
  */
@@ -146,8 +146,10 @@ typedef struct {
 #define DCMD_SHIELD_SET_FAULT   0x5104u
 #endif
 
-/* QNX raw MsgSend/MsgReceive message type for zero-copy IPC path */
-#define SHIELD_MSG_TYPE_FILTER  0x8100u
+/* QNX raw MsgSend/MsgReceive message types for zero-copy single & batched IPC paths */
+#define SHIELD_MSG_TYPE_FILTER        0x8100u
+#define SHIELD_MSG_TYPE_BATCH_FILTER  0x8101u
+#define SHIELD_BATCH_MAX              512u
 
 typedef struct {
     uint16_t           type;
@@ -155,5 +157,18 @@ typedef struct {
     uint32_t           flags;
     shield_filter_io_t io;
 } shield_ipc_msg_t;
+
+/*
+ * Header for scatter-gather QNX MsgSendv() / MsgRead() / MsgReplyv() batched IPC.
+ * Client sends 2-part iov: [shield_batch_hdr_t, shield_filter_io_t[count]]
+ * Server replies 1-part iov: [shield_cmd_reply_t[count]]
+ */
+typedef struct {
+    uint16_t type;       /* SHIELD_MSG_TYPE_BATCH_FILTER */
+    uint16_t subtype;    /* 0                            */
+    uint32_t count;      /* 1 .. SHIELD_BATCH_MAX        */
+} shield_batch_hdr_t;
+
+_Static_assert(sizeof(shield_batch_hdr_t) == 8, "shield_batch_hdr_t must be 8 bytes");
 
 #endif /* QNX_SHIELD_PROTOCOL_H */

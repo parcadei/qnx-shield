@@ -1,0 +1,122 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-14T18:15:15Z",
+  "component": "qnx_shield",
+  "surgical_assembly": {
+    "cbf_ct_memeq16": {
+      "x86_64_barrier": "__asm__ volatile(\"orq %2, %0\" : \"=r\"(diff) : \"0\"(d0), \"r\"(d1) : \"cc\")",
+      "aarch64_barrier": "__asm__ volatile(\"orr %0, %1, %2\" : \"=r\"(diff) : \"r\"(d0), \"r\"(d1))",
+      "branchless_verified_objdump": true
+    },
+    "cbf_rdcycle": {
+      "x86_64_instruction": "lfence; rdtsc (with memory clobber)",
+      "aarch64_instruction": "isb; mrs %0, cntvct_el0 (with memory clobber)",
+      "aarch64_freq_instruction": "mrs %0, cntfrq_el0"
+    }
+  },
+  "binary_invariants": {
+    "zero_heap_allocations": true,
+    "compiler_flags_host": "cc -std=c99 -O2 -Wall -Wextra -Werror",
+    "compiler_flags_qnx": "qcc -Vgcc_nto<arch> -std=gnu99 -D_QNX_SOURCE -O2 -Wall -Wextra -Werror",
+    "asan_ubsan_tests_passed": true,
+    "qnx_live_core_tests_passed": true,
+    "cbf_qp_core_o_size": {
+      "qnx_aarch64le": {
+        "text_bytes": 5008,
+        "data_bytes": 0,
+        "bss_bytes": 0
+      },
+      "qnx_x86_64": {
+        "text_bytes": 7250,
+        "data_bytes": 0,
+        "bss_bytes": 0
+      },
+      "host_arm64_macho": {
+        "text_bytes": 4788,
+        "literal16_bytes": 128,
+        "data_segment_bytes": 0
+      }
+    }
+  },
+  "native_multicore_1b": {
+    "platform": "Apple M3 Max (macOS arm64, 16 cores: 12P+4E, native C99)",
+    "command": "./build/host/qnx_shield_bench 1000000000 --threads 16",
+    "threads": 16,
+    "total_solves": 1000000000,
+    "errors": 0,
+    "nonfinite_outputs": 0,
+    "cbf_clamps": 712890642,
+    "wall_time_s": 74.534,
+    "throughput_solves_per_sec": 13416743,
+    "rdcycle_stats": {
+      "counter": "aarch64 cntvct_el0",
+      "freq_hz": 1000000000,
+      "samples": 15625000,
+      "min_ticks": 308,
+      "avg_ticks": 1259.59,
+      "p50_ticks": 542,
+      "p99_ticks": 1000,
+      "max_ticks": 114557988,
+      "wall_ticks": 74532880014
+    },
+    "witness_128bit_hex": "4d5397754de38108b03eb6d06c45f217"
+  },
+  "qnx8_live_ipc_single_baseline": {
+    "platform": "QNX OS 8.0.0 x86_64 (QEMU TCG software emulation on Apple Silicon host)",
+    "ipc_primitive": "MsgSend() -> /dev/cbf_shield (SHIELD_MSG_TYPE_FILTER 0x8100)",
+    "command": "/tmp/qnx_shield/qnx_shield_bench 100000",
+    "total_messages": 100000,
+    "ipc_errors": 0,
+    "nonfinite_outputs": 0,
+    "cbf_clamps": 71295,
+    "wall_time_s": 8.654,
+    "throughput_msgs_per_sec": 11555,
+    "ipc_rtt_us": {
+      "p50": 62,
+      "p95": 189,
+      "p99": 377,
+      "p99_9": 1117,
+      "max": 5045.5
+    },
+    "cbf_qp_solve_us": {
+      "p50": 17,
+      "p95": 35,
+      "p99": 111,
+      "p99_9": 302,
+      "max": 3183.7
+    },
+    "rdcycle_avg_per_msg": 79061.35,
+    "witness_128bit_hex": "dbbdafa185b58c4b29d912576d209f20"
+  },
+  "qnx8_live_ipc_batched": {
+    "platform": "QNX OS 8.0.0 x86_64 (QEMU TCG software emulation on Apple Silicon host)",
+    "ipc_primitive": "MsgSendv() -> MsgRead() -> MsgReplyv() -> /dev/cbf_shield (SHIELD_MSG_TYPE_BATCH_FILTER 0x8101)",
+    "command": "/tmp/qnx_shield/qnx_shield_bench 4000000 --batch 512",
+    "batch_size": 512,
+    "total_commands": 4000000,
+    "total_batches": 7813,
+    "ipc_errors": 0,
+    "nonfinite_outputs": 0,
+    "cbf_clamps": 2879230,
+    "wall_time_s": 72.289,
+    "throughput_cmds_per_sec": 55334,
+    "speedup_vs_single_msgsend": 4.79,
+    "batch_rtt_us": {
+      "p50": 8708,
+      "p95": 10014,
+      "p99": 15285,
+      "p99_9": 65536,
+      "max": 172891.7
+    },
+    "amortized_us_per_cmd_p50": 17.01,
+    "cbf_qp_solve_us": {
+      "p50": 14,
+      "p95": 17,
+      "p99": 30,
+      "p99_9": 184,
+      "max": 109445.1
+    },
+    "rdcycle_avg_per_cmd": 17846.30,
+    "witness_128bit_hex": "58395b9cf5417001140ae1ef9f13167c"
+  }
+}

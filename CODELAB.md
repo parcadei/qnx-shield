@@ -21,9 +21,9 @@ In this codelab you will separate your robot stack into strict real-time critica
 Real-time QNX Resource Managers must never call `malloc()` or rely on unbounded loops inside the hot message path.
 
 1. Inspect [`include/cbf_qp_core.h`](include/cbf_qp_core.h) and [`src/cbf_qp_core.c`](src/cbf_qp_core.c).
-2. Notice every piece of mutable state lives inside caller-owned `cbf_shield_ctx_t`:
-   - `build/qnx_aarch64le/cbf_qp_core.o`: **`4,936 B` `.text`, `0 B` `.data`, `0 B` `.bss`**.
-   - `build/qnx_x86_64/cbf_qp_core.o`: **`7,210 B` `.text`, `0 B` `.data`, `0 B` `.bss`**.
+2. Notice every piece of mutable state lives inside caller-owned `cbf_shield_ctx_t` (with branchless `cbf_ct_memeq16` inline assembly `orq`/`orr` barriers and serialized `cbf_rdcycle()` hardware cycle counters via `lfence; rdtsc` / `isb; mrs cntvct_el0`):
+   - `build/qnx_aarch64le/cbf_qp_core.o`: **`5,008 B` `.text`, `0 B` `.data`, `0 B` `.bss`**.
+   - `build/qnx_x86_64/cbf_qp_core.o`: **`7,250 B` `.text`, `0 B` `.data`, `0 B` `.bss`**.
 3. For each circular obstacle $(p_i, v_i, R_i)$, the solver builds two linear halfspace constraints in acceleration $u$:
    - **High-Order Control Barrier Function (HOCBF):** prevents barrier $h_i(p) = \|p - p_i\| - D_i$ from crossing zero.
    - **Directional Kinetic Energy Barrier:** guarantees the robot's stopping distance $v_{\text{toward}}^2 / (2 a_{\text{brake}})$ never exceeds remaining clearance.
@@ -61,6 +61,14 @@ resmgr_attach(dpp, &rattr, "/dev/cbf_shield", _FTYPE_ANY, 0, &connect_funcs, &io
 - **`cat /dev/cbf_shield`** invokes `io_read_handler`, printing live cycle counts, CBF clamp counts, and `p50`/`p99`/`max` solve nanoseconds.
 - **`devctl(fd, DCMD_SHIELD_WARRANT, &warrant, sizeof(warrant), NULL)`** verifies the **128-byte Ring-0 Capability Warrant** and logs the kernel-verified client PID (`ctp->info.pid`) directly to `slog2` (`Ring-0 128B Warrant pid=... mode=... nonce=... rc=...`).
 - **`MsgSend(fd, &msg, sizeof(msg), &reply, sizeof(reply))`** hits `raw_ipc_filter_handler` directly with QNX's built-in **priority inheritance**.
+- **Batched `MsgSendv()` / `MsgRead()` / `MsgReplyv()` (`SHIELD_MSG_TYPE_BATCH_FILTER = 0x8101`, `SHIELD_BATCH_MAX = 512`):** Amortizes microkernel IPC transitions across up to 512 commands per call—delivering **`4,000,000` commands in `72.289 s` (`55,334` cmds/sec, `4.79×` faster** than the `11,555` msgs/sec single `MsgSend()` baseline, `17.01 µs/cmd` amortized `p50`) on live QNX OS 8.0.0 x86_64 under QEMU TCG emulation (`0` errors, `0` non-finite; see [`receipts/bench_1b_and_batch.json`](receipts/bench_1b_and_batch.json)).
+- **12,048-Attack Adversarial Suite (`src/qnx_shield_attack_suite.c`):** Run `qnx_shield_attack_suite --qnx` live on QNX 8.0 to fire `12,048` deterministic attacks across 6 threat families (`KINETIC_RAM_AND_PINCER`, `IEEE754_AND_STRUCT_POISON`, `CRYPTO_WARRANT_TAMPER`, `REPLAY_ROLLBACK_EXPIRY`, `CLOCK_AND_WATCHDOG`, and `LIVE_QNX_IPC_ADVERSARIAL`)—verified **`12,048 / 12,048` PASS, `0` breaches in `225.701 ms` (`53,380.3` attacks/sec)** (`receipts/attack_suite_report.json`). Native multi-core C99 stress benchmark (`./build/host/qnx_shield_bench 1000000000 --threads 16` on Apple M3 Max): **`1,000,000,000` solves in `74.534 s` (`13,416,743` solves/sec, `0` errors)**.
+- **Zero-Copy Shared-Memory Robotics Bus (`src/qnx_shm_ring.c`, `0 B data / 0 B bss`):** Connects two separate QNX processes via `shm_open` + `mmap(MAP_SHARED)` 64 B cache-line-aligned C11 `stdatomic` SPSC rings + `MsgSendPulse`/`MsgReceivePulse` wakeups—verified **`1,000,000 / 1,000,000` zero-copy frames in `18.418 s` (`54,293.3` msgs/sec, `0` dropped, `0` violations)** on live QNX 8.0 QEMU (`receipts/shm_ring_report.json`).
+- **Tamper-Evident SHA-256 Black-Box Flight Recorder (`src/cbf_blackbox.c`, `0 B data / 0 B bss`):** Logs fixed `128 B` SHA-256 hash-chained records with `fsync()` + QNX `slog2` checkpoints—verified **`10,000 / 10,000` VALID records** (`1,111` `slog2` checkpoints) and **`268 / 268` (100.00%, `0` missed forgeries)** tamper detection on live QNX 8.0 (`receipts/blackbox_report.json`).
+- **Deep-Core Extensions (all `0 B data / 0 B bss`, zero `malloc`, `14/14` ELF WCET + `16/16` sealed mutants KILLED in `receipts/wcet_and_mutant_cert.json`):**
+  - Zero-Float Q32.32 `__int128` Interval-CBF Dual-Checker (`src/cbf_q32_interval.c`, **`0` FP instructions**, `100,000` stress cases, `0` Q32 false-safe vs `13,042` fp64 false-safe, `p50 = 5.0 µs`, + `10` Lean 4.36 theorems in `proofs/CBFIntervalSoundness.lean`).
+  - Cellular Sheaf $H^1$ Sensor-Spoofing Localizer (`src/cbf_sheaf_h1.c`, `AUROC = 1.000`, `100%` localization, `p50 = 2.0 µs`) + Wald SPRT Chatter Brake (`src/cbf_sprt_chatter.c`, `100%` catch, `0%` false alarm, `p50 = 1.0 µs`).
+  - Post-Quantum NIST SP 800-208 / RFC 8554 LMS-SHA256 / WOTS+ Asymmetric Warrant Verifier (`src/cbf_pqc_wots.c`, `0 B` private key on robot, `640/640` forgeries/replays rejected, verify `p50 = 504.950 µs`).
 
 In [`src/plant_sim.c`](src/plant_sim.c), notice the `#ifdef __QNX__` deterministic 200 Hz timer loop using `ChannelCreate()` + `ConnectAttach()` + `SIGEV_PULSE_INIT()` + `timer_create(CLOCK_MONOTONIC)` + `MsgReceivePulse()`, which measures live kernel timer jitter (`jitter_p50_ns`, `jitter_p99_ns`, `jitter_max_ns`) directly from the QNX microkernel.
 

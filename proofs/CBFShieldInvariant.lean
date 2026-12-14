@@ -18,7 +18,7 @@
        - `actuator_ball_projection_exact`
        - `project_ball_norm_sq_le_amax_sq`
        - `halfspace_projection_satisfies_constraint`
-    3. 128-Byte Ring-0 Capability Warrant (BT-132) Soundness
+    3. 128-Byte Ring-0 Capability Warrant Soundness
        - `constant_time_mac_zero_diff_iff`
        - `warrant_accept_strictly_increases_nonce`
        - `warrant_trace_nonce_monotone`
@@ -204,7 +204,7 @@ theorem halfspace_projection_satisfies_constraint
   grind
 
 /-! ============================================================================
-    SECTION 3: 128-Byte Ring-0 Capability Warrant (BT-132) Soundness
+    SECTION 3: 128-Byte Ring-0 Capability Warrant Soundness
     Matches `cbf_qp_core.c` lines 85-129 (`cbf_warrant_apply`) and
     `shield_protocol.h` lines 91-109 (`shield_warrant_128b_t`).
 ============================================================================ -/
@@ -417,7 +417,7 @@ theorem warrant_invalid_mode_rejected
 
 /-! ============================================================================
     SECTION 4: Dead-Man Watchdog, Clock-Rollback & E-STOP Fail-Closed Invariant
-    Matches `cbf_qp_core.c` lines 236-248 (plus BT-118 monotonic rollback guard):
+    Matches `cbf_qp_core.c` lines 236-248 (plus monotonic clock-rollback guard):
       if ((io->cmd.fault_flags & FAULT_WATCHDOG_TIMEOUT) ||
           (io->cmd.timestamp_ns > 0 && io->cmd.timestamp_ns < ctx->last_cmd_ns) ||
           (io->cmd.timestamp_ns > 0 && now_ns > io->cmd.timestamp_ns &&

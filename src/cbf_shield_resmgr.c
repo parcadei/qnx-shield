@@ -57,8 +57,11 @@ static uint64_t now_mono_ns(void) {
 
 #ifdef __QNX__
 
-static cbf_shield_ctx_t g_ctx;
-static slog2_buffer_t   g_slog_buf = NULL;
+static cbf_shield_ctx_t   g_ctx;
+static slog2_buffer_t     g_slog_buf = NULL;
+/* Preallocated zero-heap batch buffers (live in resmgr, NEVER in cbf_qp_core.c) */
+static shield_filter_io_t g_batch_io[SHIELD_BATCH_MAX];
+static shield_cmd_reply_t g_batch_rep[SHIELD_BATCH_MAX];
 
 static void init_qnx_slog2(void) {
     slog2_buffer_set_config_t cfg;
@@ -207,6 +210,49 @@ static int raw_ipc_filter_handler(message_context_t *ctp, int code, unsigned fla
     return 0;
 }
 
+static int raw_ipc_batch_filter_handler(message_context_t *ctp, int code, unsigned flags, void *handle) {
+    (void)code; (void)flags; (void)handle;
+    if ((size_t)ctp->info.msglen < sizeof(shield_batch_hdr_t)) {
+        (void)MsgError(ctp->rcvid, EMSGSIZE);
+        return 0;
+    }
+
+    shield_batch_hdr_t hdr;
+    memcpy(&hdr, ctp->msg, sizeof(hdr));
+    if (hdr.type != SHIELD_MSG_TYPE_BATCH_FILTER ||
+        hdr.subtype != 0u ||
+        hdr.count == 0u ||
+        hdr.count > SHIELD_BATCH_MAX) {
+        (void)MsgError(ctp->rcvid, EINVAL);
+        return 0;
+    }
+
+    const uint32_t count = hdr.count;
+    const size_t req_bytes = (size_t)count * sizeof(shield_filter_io_t);
+    const size_t rep_bytes = (size_t)count * sizeof(shield_cmd_reply_t);
+    if ((size_t)ctp->info.srcmsglen != sizeof(hdr) + req_bytes ||
+        (size_t)ctp->info.dstmsglen < rep_bytes) {
+        (void)MsgError(ctp->rcvid, EMSGSIZE);
+        return 0;
+    }
+
+    const ssize_t got = MsgRead(ctp->rcvid, g_batch_io, req_bytes, sizeof(hdr));
+    if (got != (ssize_t)req_bytes) {
+        (void)MsgError(ctp->rcvid, EMSGSIZE);
+        return 0;
+    }
+
+    const uint64_t t_now = now_mono_ns();
+    for (uint32_t i = 0; i < count; ++i) {
+        cbf_shield_filter(&g_ctx, &g_batch_io[i], t_now, &g_batch_rep[i]);
+    }
+
+    iov_t riov[1];
+    SETIOV(&riov[0], g_batch_rep, rep_bytes);
+    (void)MsgReplyv(ctp->rcvid, EOK, riov, 1);
+    return 0;
+}
+
 int main(void) {
     signal(SIGINT, on_sigint);
     signal(SIGTERM, on_sigint);
@@ -238,9 +284,11 @@ int main(void) {
         return 1;
     }
 
-    /* Register zero-copy raw MsgSend() handler on the same dispatch channel */
+    /* Register zero-copy raw MsgSend() single & MsgSendv() batch handlers on the same dispatch channel */
     message_attach(dpp, NULL, SHIELD_MSG_TYPE_FILTER, SHIELD_MSG_TYPE_FILTER,
                    raw_ipc_filter_handler, NULL);
+    message_attach(dpp, NULL, SHIELD_MSG_TYPE_BATCH_FILTER, SHIELD_MSG_TYPE_BATCH_FILTER,
+                   raw_ipc_batch_filter_handler, NULL);
 
     /* Drop unnecessary root capabilities after attaching /dev/cbf_shield */
     lock_qnx_procmgr_abilities();

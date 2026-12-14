@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-14T18:36:09Z",
+  "component": "qnx_shield_shm_ring",
+  "platform": "QNX OS 8.0.0 (live two-process shm_open + MsgSendPulse)",
+  "arch": "x86_64",
+  "rdcycle_source": "lfence; rdtsc",
+  "rdcycle_freq_hz": 0,
+  "wakeup_primitive": "ChannelCreate() + ConnectAttach() + MsgSendPulse() / MsgReceivePulse()",
+  "bus_geometry": {
+    "cacheline_bytes": 64,
+    "ring_capacity_slots": 1024,
+    "req_slot_bytes": 448,
+    "resp_slot_bytes": 128,
+    "ring_meta_bytes": 128,
+    "total_shm_bytes": 590208,
+    "zero_heap_allocations": true,
+    "memory_ordering": "C11 stdatomic acquire/release + seq_cst Dekker wakeup fence"
+  },
+  "all_invariants_passed": true,
+  "pipelined_zero_copy_stream": {
+    "frames_requested": 1000000,
+    "frames_completed": 1000000,
+    "consumer_frames_processed": 1000000,
+    "dropped_frames": 0,
+    "out_of_order_sequences": 0,
+    "nonfinite_outputs": 0,
+    "safety_violations": 0,
+    "cbf_clamps": 712894,
+    "window": 512,
+    "spin_iters": 256,
+    "wall_time_s": 18.418476,
+    "throughput_msgs_per_sec": 54293.3,
+    "rtt_us": {
+      "p50": 8635,
+      "p95": 11424,
+      "p99": 23483,
+      "max": 169059.1
+    },
+    "cbf_qp_solve_us": {
+      "p50": 14,
+      "p95": 16,
+      "p99": 41,
+      "max": 68045.2
+    },
+    "rdcycle": {
+      "rtt_p50_ticks": 8635904,
+      "rtt_p99_ticks": 16777216,
+      "rtt_max_ticks": 169076000,
+      "rtt_avg_ticks": 9416788.40,
+      "solve_p50_ticks": 15000,
+      "solve_p99_ticks": 45000,
+      "solve_max_ticks": 68056000,
+      "solve_avg_ticks": 17641.16
+    },
+    "wakeup_telemetry": {
+      "producer_pulses_sent": 131,
+      "producer_pulses_rcvd": 15680,
+      "producer_sleep_waits": 15680,
+      "consumer_pulses_sent": 15682,
+      "consumer_pulses_rcvd": 12,
+      "consumer_sleep_waits": 12
+    },
+    "child_exit_status": 0,
+    "witness_128bit_hex": "f7a10687ab36b9a4198be50bb6cf6cb4"
+  },
+  "synchronous_pulse_pingpong": {
+    "frames_requested": 20000,
+    "frames_completed": 20000,
+    "consumer_frames_processed": 20000,
+    "dropped_frames": 0,
+    "out_of_order_sequences": 0,
+    "nonfinite_outputs": 0,
+    "safety_violations": 0,
+    "cbf_clamps": 14268,
+    "window": 1,
+    "spin_iters": 0,
+    "wall_time_s": 4.718629,
+    "throughput_msgs_per_sec": 4238.5,
+    "rtt_us": {
+      "p50": 77,
+      "p95": 414,
+      "p99": 2089,
+      "max": 264656.5
+    },
+    "cbf_qp_solve_us": {
+      "p50": 18,
+      "p95": 55,
+      "p99": 309,
+      "max": 49038.1
+    },
+    "rdcycle": {
+      "rtt_p50_ticks": 77824,
+      "rtt_p99_ticks": 2112768,
+      "rtt_max_ticks": 264684000,
+      "rtt_avg_ticks": 229988.55,
+      "solve_p50_ticks": 21000,
+      "solve_p99_ticks": 65536,
+      "solve_max_ticks": 49048000,
+      "solve_avg_ticks": 45270.15
+    },
+    "wakeup_telemetry": {
+      "producer_pulses_sent": 19960,
+      "producer_pulses_rcvd": 19974,
+      "producer_sleep_waits": 19976,
+      "consumer_pulses_sent": 19974,
+      "consumer_pulses_rcvd": 19960,
+      "consumer_sleep_waits": 19960
+    },
+    "child_exit_status": 0,
+    "witness_128bit_hex": "77984045df2d536a0364358ece6e6450"
+  }
+}

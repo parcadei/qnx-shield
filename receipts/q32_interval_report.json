@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-14T18:41:59Z",
+  "component": "cbf_q32_interval_dual_checker",
+  "methodology": "Q32.32 fixed-point __int128 outward-rounded interval arithmetic (Moore, Kearfott, Cloud 2009; Zhang, Walters, Xu, ACC 2021)",
+  "platform": "QNX OS 8.0.0 (live x86_64 execution)",
+  "arch": "x86_64",
+  "rdcycle_source": "lfence; rdtsc",
+  "rdcycle_freq_hz": 0,
+  "all_invariants_passed": true,
+  "unit_invariants_passed": 6,
+  "total_stress_cases": 100000,
+  "q32_false_safe_certifications": 0,
+  "double_false_safe_certifications": 13042,
+  "q32_caught_double_hazards": 13042,
+  "class_a_boundary_ulp_stress": {
+    "cases": 50000,
+    "exact_safe": 12500,
+    "exact_unsafe": 37500,
+    "double_false_safe": 12852,
+    "q32_false_safe": 0,
+    "q32_caught_double_ulp_hazards": 12852
+  },
+  "class_b_sensor_box_2d_stress": {
+    "cases": 50000,
+    "obstacles": 4,
+    "true_safe": 38872,
+    "true_unsafe": 11128,
+    "q32_certified_safe": 37419,
+    "q32_certified_brake": 12581,
+    "q32_false_safe": 0,
+    "double_point_false_safe": 190,
+    "q32_caught_sensor_hazards": 190
+  },
+  "dual_check_latency_ns": {
+    "p50": 5000,
+    "p95": 6000,
+    "p99": 7000,
+    "max": 1103889,
+    "avg": 5361.62
+  },
+  "dual_check_rdcycle": {
+    "p50_ticks": 5000,
+    "p95_ticks": 6000,
+    "p99_ticks": 7000,
+    "max_ticks": 1080000,
+    "avg_ticks": 5182.96
+  },
+  "host_asan_ubsan_verification": {
+    "compiler": "clang -std=c99 -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror",
+    "arch": "aarch64",
+    "rdcycle_source": "isb; mrs cntvct_el0",
+    "rdcycle_freq_hz": 1000000000,
+    "all_invariants_passed": true,
+    "q32_false_safe_certifications": 0,
+    "double_false_safe_certifications": 13042,
+    "q32_caught_double_hazards": 13042,
+    "dual_check_rdcycle_p50_ticks": 792,
+    "dual_check_rdcycle_p99_ticks": 1583
+  },
+  "elf_zero_float_audit": {
+    "qnx_x86_64": {
+      "object_file": "build/qnx_x86_64/cbf_q32_interval.o",
+      "compile_flags": "qcc -Vgcc_ntox86_64 -std=gnu99 -D_QNX_SOURCE -O2 -mno-sse -mno-mmx -mno-80387 -mgeneral-regs-only -Wall -Wextra -Werror",
+      "text_bytes": 7950,
+      "data_bytes": 0,
+      "bss_bytes": 0,
+      "fp_instructions": 0,
+      "heap_alloc_relocations": 0,
+      "sha256": "8f2bea7d90c902846b0bcadf44805854d62d4ad6c3b54b99459607c43b74763c"
+    },
+    "qnx_aarch64le": {
+      "object_file": "build/qnx_aarch64le/cbf_q32_interval.o",
+      "compile_flags": "qcc -Vgcc_ntoaarch64le -std=gnu99 -D_QNX_SOURCE -O2 -mgeneral-regs-only -Wall -Wextra -Werror",
+      "text_bytes": 5800,
+      "data_bytes": 0,
+      "bss_bytes": 0,
+      "fp_instructions": 0,
+      "heap_alloc_relocations": 0,
+      "sha256": "93ece6613bcf4a6f59c083ef1fead5d6899f63316cded0cda2ab1700062c134b"
+    }
+  },
+  "lean4_formal_proof": {
+    "file": "proofs/CBFIntervalSoundness.lean",
+    "lean_version": "4.36.0",
+    "theorems_proved": 10,
+    "sorry_count": 0,
+    "custom_axioms": 0,
+    "native_decide_count": 0,
+    "theorem_names": [
+      "QNXShieldInterval.interval_add_sound",
+      "QNXShieldInterval.interval_sub_sound",
+      "QNXShieldInterval.interval_mul_outward_sound",
+      "QNXShieldInterval.interval_sq_upper_bound",
+      "QNXShieldInterval.interval_ke_stopping_sound",
+      "QNXShieldInterval.interval_ke_stopping_box_sound",
+      "QNXShieldInterval.interval_actuator_ball_sound",
+      "QNXShieldInterval.interval_sensor_noise_fail_closed",
+      "QNXShieldInterval.interval_malformed_fails_closed",
+      "QNXShieldInterval.interval_dual_checker_nonpenetration"
+    ],
+    "sha256": "e1e93481c6ca1611e07d57dc6b3660eeff2814fa833c8184f16479449b8b3ccb"
+  },
+  "artifact_sha256": {
+    "include/cbf_q32_interval.h": "f238cd5baf8fdb6568ac1cb5a9ae88b3126ca291eeb26dd61176611b9f4e8784",
+    "src/cbf_q32_interval.c": "801d65af625e9672daa10fde74b4a64383f6bc530b9eaa8b67bfa11ecb89c05e",
+    "src/cbf_q32_interval_bench.c": "c6143c90f3a44e6dbaf7bae821bb3c8f5ce69d57fbd059365b178eefc4068a50",
+    "proofs/CBFIntervalSoundness.lean": "e1e93481c6ca1611e07d57dc6b3660eeff2814fa833c8184f16479449b8b3ccb"
+  }
+}

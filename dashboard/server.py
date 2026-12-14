@@ -19,6 +19,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 DASH_DIR = Path(__file__).resolve().parent
+ROOT_DIR = DASH_DIR.parent
+RECEIPTS_DIR = ROOT_DIR / "receipts"
+BENCH_RECEIPT_PATH = RECEIPTS_DIR / "bench_1b_and_batch.json"
+ATTACK_RECEIPT_PATH = RECEIPTS_DIR / "attack_suite_report.json"
+SHM_RING_RECEIPT_PATH = RECEIPTS_DIR / "shm_ring_report.json"
+BLACKBOX_RECEIPT_PATH = RECEIPTS_DIR / "blackbox_report.json"
+Q32_INTERVAL_RECEIPT_PATH = RECEIPTS_DIR / "q32_interval_report.json"
+SHEAF_SPRT_RECEIPT_PATH = RECEIPTS_DIR / "sheaf_sprt_report.json"
+WCET_MUTANT_RECEIPT_PATH = RECEIPTS_DIR / "wcet_and_mutant_cert.json"
+PQC_WARRANT_RECEIPT_PATH = RECEIPTS_DIR / "pqc_warrant_report.json"
 UDP_RX_PORT = int(os.environ.get("QNX_SHIELD_UDP_RX", "9876"))
 UDP_CTRL_HOST = os.environ.get("QNX_SHIELD_CTRL_HOST", "127.0.0.1")
 UDP_CTRL_PORT = int(os.environ.get("QNX_SHIELD_UDP_CTRL", "9877"))
@@ -30,6 +40,17 @@ _latest_json: str = json.dumps({"waiting": True})
 _rx_packets: int = 0
 _last_rx_mono: float = 0.0
 _ctrl_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+
+def _load_json_receipt(path: Path) -> tuple[dict | list | None, str | None]:
+    """Read a JSON receipt from disk without fabricating values on absence/error."""
+    if not path.is_file():
+        return None, "missing"
+    try:
+        raw = path.read_text(encoding="utf-8")
+        return json.loads(raw), None
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"unreadable: {exc}"
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -89,6 +110,56 @@ class Handler(BaseHTTPRequestHandler):
                         "udp_ctrl": f"{UDP_CTRL_HOST}:{UDP_CTRL_PORT}",
                     }
                 ).encode("utf-8")
+            self._send_bytes(200, "application/json; charset=utf-8", body)
+            return
+
+        if parsed.path == "/api/audit":
+            bench_data, bench_err = _load_json_receipt(BENCH_RECEIPT_PATH)
+            attack_data, attack_err = _load_json_receipt(ATTACK_RECEIPT_PATH)
+            shm_data, shm_err = _load_json_receipt(SHM_RING_RECEIPT_PATH)
+            bb_data, bb_err = _load_json_receipt(BLACKBOX_RECEIPT_PATH)
+            q32_data, q32_err = _load_json_receipt(Q32_INTERVAL_RECEIPT_PATH)
+            sheaf_data, sheaf_err = _load_json_receipt(SHEAF_SPRT_RECEIPT_PATH)
+            wcet_data, wcet_err = _load_json_receipt(WCET_MUTANT_RECEIPT_PATH)
+            pqc_data, pqc_err = _load_json_receipt(PQC_WARRANT_RECEIPT_PATH)
+            payload = {
+                "ok": True,
+                "bench_loaded": bench_data is not None,
+                "attack_loaded": attack_data is not None,
+                "shm_ring_loaded": shm_data is not None,
+                "blackbox_loaded": bb_data is not None,
+                "q32_interval_loaded": q32_data is not None,
+                "sheaf_sprt_loaded": sheaf_data is not None,
+                "wcet_mutant_loaded": wcet_data is not None,
+                "pqc_warrant_loaded": pqc_data is not None,
+                "bench_error": bench_err,
+                "attack_error": attack_err,
+                "shm_ring_error": shm_err,
+                "blackbox_error": bb_err,
+                "q32_interval_error": q32_err,
+                "sheaf_sprt_error": sheaf_err,
+                "wcet_mutant_error": wcet_err,
+                "pqc_warrant_error": pqc_err,
+                "bench": bench_data,
+                "attack_suite": attack_data,
+                "shm_ring": shm_data,
+                "blackbox": bb_data,
+                "q32_interval": q32_data,
+                "sheaf_sprt": sheaf_data,
+                "wcet_mutant": wcet_data,
+                "pqc_warrant": pqc_data,
+                "sources": {
+                    "bench": "receipts/bench_1b_and_batch.json",
+                    "attack_suite": "receipts/attack_suite_report.json",
+                    "shm_ring": "receipts/shm_ring_report.json",
+                    "blackbox": "receipts/blackbox_report.json",
+                    "q32_interval": "receipts/q32_interval_report.json",
+                    "sheaf_sprt": "receipts/sheaf_sprt_report.json",
+                    "wcet_mutant": "receipts/wcet_and_mutant_cert.json",
+                    "pqc_warrant": "receipts/pqc_warrant_report.json",
+                },
+            }
+            body = json.dumps(payload).encode("utf-8")
             self._send_bytes(200, "application/json; charset=utf-8", body)
             return
 

@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "component": "qnx_shield_sheaf_h1_and_wald_sprt",
+  "platform": "QNX OS 8.0.0",
+  "arch": "x86_64",
+  "rdcycle_source": "lfence; rdtsc",
+  "rdcycle_freq_hz": 0,
+  "all_invariants_passed": true,
+  "sheaf_h1_localizer": {
+    "reference": "Hansen & Ghrist (2019), Cellular Sheaf Laplacian E_{H^1} = ||delta^0 x||_2^2 on K_4",
+    "scenarios_total": 10000,
+    "nominal_scenarios": 5000,
+    "spoof_scenarios": 5000,
+    "auroc": 1.000000,
+    "true_positive_rate": 1.000000,
+    "false_positive_rate": 0.001000,
+    "false_positives": 5,
+    "true_positives": 5000,
+    "exact_localization_accuracy": 1.000000,
+    "exact_localizations": 5000,
+    "per_sensor_localization_accuracy": {
+      "odom": 1.000000,
+      "imu": 1.000000,
+      "lidar": 1.000000,
+      "tracker": 1.000000
+    },
+    "actions_on_spoof": {
+      "widen_margin": 2407,
+      "fail_closed_brake": 2593
+    },
+    "fail_closed_nan_passed": true,
+    "multi_sensor_quorum_loss_brake_passed": true,
+    "latency_us": {
+      "p50": 2.000,
+      "p95": 2.000,
+      "p99": 3.000,
+      "max": 640.936,
+      "avg_batch_incl_gen": 8.264
+    },
+    "rdcycle_ticks": {
+      "p50": 2000,
+      "p95": 2000,
+      "p99": 3000,
+      "max": 654000
+    }
+  },
+  "wald_sprt_chatter_brake": {
+    "reference": "Wald (1945) SPRT + Lohmiller & Slotine (1998) Contraction Analysis (16-step ring)",
+    "traces_total": 10000,
+    "nominal_traces": 5000,
+    "chatter_traces": 5000,
+    "steps_per_trace": 32,
+    "total_steps_evaluated": 320000,
+    "catch_rate": 1.000000,
+    "false_alarm_rate": 0.000000,
+    "true_positives": 5000,
+    "false_alarms": 0,
+    "mean_steps_to_detect": 4.000,
+    "escape_oscillation_energy_ratio": 0.011349,
+    "escape_l2_bound_passed": true,
+    "fail_closed_nan_passed": true,
+    "latency_us": {
+      "p50": 1.000,
+      "p95": 1.000,
+      "p99": 2.000,
+      "max": 219.978,
+      "avg_batch_incl_gen": 1.562
+    },
+    "rdcycle_ticks": {
+      "p50": 1000,
+      "p95": 2000,
+      "p99": 4000,
+      "max": 222000
+    }
+  }
+}

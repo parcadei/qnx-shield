@@ -1,0 +1,45 @@
+{
+  "suite": "QNX-Shield Tamper-Evident Hash-Chained Black-Box Flight Recorder",
+  "platform": "QNX 8.0.0 x86pc",
+  "qnx_slog2_enabled": true,
+  "sha256_fips180_4_kat_passed": true,
+  "record_size_bytes": 128,
+  "records_logged": 10000,
+  "log_file_bytes": 1280000,
+  "fsync_count": 10,
+  "slog2_checkpoints": 1111,
+  "intact_verified": true,
+  "intact_records_verified": 10000,
+  "chain_head_sha256": "2d229108caca3df002404aeca47d465451083dd6192f3315736722460446fa29",
+  "record_wall_ms": 1685.685,
+  "record_throughput_rec_per_s": 5932.3,
+  "verify_wall_ms": 96.861,
+  "verify_throughput_rec_per_s": 103240.4,
+  "event_breakdown": {
+    "NORMAL": 5400,
+    "CLAMP": 3500,
+    "WARRANT_REJECT": 500,
+    "WATCHDOG_BRAKE": 500,
+    "AI_RESTART": 100
+  },
+  "tamper_detection_proof": {
+    "total_attacks": 268,
+    "total_detected": 268,
+    "missed_forgeries": 0,
+    "detection_rate_pct": 100.00,
+    "single_byte_flips": {
+      "attacks": 256,
+      "detected": 256,
+      "exact_index_pinpointed": 256,
+      "missed": 0,
+      "byte_offsets_covered": 128
+    },
+    "structural_attacks": {
+      "attacks": 12,
+      "detected": 12,
+      "missed": 0,
+      "categories": ["partial_truncation", "whole_record_tail_truncation", "empty_truncation", "middle_record_deletion", "genesis_deletion", "record_reorder_swap", "forged_tail_append"]
+    },
+    "tamper_suite_wall_ms": 3687.492
+  }
+}
