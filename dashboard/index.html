@@ -307,7 +307,7 @@
       }
       .wing {
         top: calc(var(--gap) + 158px);
-        width: clamp(241px, 18.4vw, 282px);
+        width: calc(clamp(241px, 18.4vw, 282px) + var(--hud-extra, 0px));
         padding: 15px;
         max-height: calc(100vh - 338px);
         overflow: auto;
@@ -316,6 +316,7 @@
         border-radius: 13px;
       }
       #kernel {
+        --hud-extra: 40px;
         left: var(--gap);
       }
       #proofs {
@@ -396,7 +397,7 @@
         overflow: auto;
         margin-top: 6px;
         scrollbar-width: thin;
-        font-size: 10px;
+        font-size: 12px;
         line-height: 21px;
         font-weight: 500;
       }
@@ -408,9 +409,8 @@
         color: #8ea3b8;
       }
       #feed span {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
       .summary {
         padding: 0;
@@ -644,7 +644,7 @@
           display: none;
         }
         .wing {
-          width: 221px;
+          width: calc(221px + var(--hud-extra, 0px));
           padding: 11px;
         }
         .status {
@@ -702,7 +702,7 @@
           padding-inline: 7px;
         }
         .wing {
-          width: 202px;
+          width: calc(202px + var(--hud-extra, 0px));
         }
         .summary li {
           padding: 5px 0;
@@ -1903,6 +1903,7 @@ void main(){
       if(j>=dropCount)break;
       float r=length(q-beams[j].xy)/beams[j].z;
       float beam=(1.-smoothstep(.0,1.1,r))*.48+exp(-abs(r-.94)*22.)*.98;
+      beam*=1.-.75*smoothstep(2.6,4.85,sampleP.y);
       scatter+=(side==0?vec3(2.4,.045,.024):vec3(2.,.85,.05))*beam*stepLen*(.93+.07*sin(clockTime*9.));
     }
   }
@@ -2982,7 +2983,7 @@ void main(){
         if (dropping.length)
           atmos.vec3(
             'beams[0]',
-            dropping.flatMap((d) => [d.tx, d.ty, d.r * 1.22])
+            dropping.flatMap((d) => [d.tx, d.ty, d.r * 0.793])
           );
         quad();
         blur.use();
