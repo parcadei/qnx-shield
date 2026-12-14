@@ -2,7 +2,7 @@
  * cbf_qp_core.c — Pure C99 Zero-Allocation, 0 B __DATA Directional-KE + Multi-Obstacle HOCBF-QP
  *
  * Mathematics:
- *   Robot dynamics: p_dot = v, v_dot = u, ||u||_2 <= a_max, ||v||_2 <= v_max.
+ *   Robot dynamics: p_dot = v, v_dot = u + wind, ||u||_2 <= mu * a_max, ||v||_2 <= v_max.
  *   For each circular obstacle i at (p_i, v_i, R_i) with total clearance D_i = R_robot + R_i + margin:
  *     Barrier:  h_i(p) = ||p - p_i||^2 - D_i^2 >= 0
  *     Relative-degree-2 HOCBF:
@@ -24,6 +24,9 @@
  *     onto the intersection of closed convex halfspaces + Euclidean ball, bounded to 16 sweeps,
  *     zero heap, deterministic WCET < 4 us).
  */
+#if defined(__linux__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "cbf_qp_core.h"
 
 #include <math.h>
@@ -34,6 +37,7 @@
 #define DYKSTRA_SWEEPS  16
 #define LOOKAHEAD_STEPS 12
 #define LOOKAHEAD_DT    0.05
+#define DROP_CENTER_M   0.05
 #define EPS_NORM        1e-9
 
 typedef struct {
@@ -41,6 +45,10 @@ typedef struct {
     double ay;
     double rhs; /* constraint: ax * ux + ay * uy >= rhs */
 } halfspace_t;
+
+typedef struct {
+    double x, y, radius, t_drop, z;
+} impact_t;
 
 static inline uint64_t monotonic_ns(void) {
     struct timespec ts;
@@ -274,8 +282,11 @@ static double rollout_min_clearance(
     double px, double py,
     double vx, double vy,
     double ux, double uy,
+    double wind_ax, double wind_ay,
     const shield_obstacle_t *obs,
     uint32_t n_obs,
+    const impact_t *impacts,
+    uint32_t n_active_drops,
     uint32_t *out_threat_idx,
     double *out_obs_clear
 ) {
@@ -303,11 +314,13 @@ static double rollout_min_clearance(
     const double dt = LOOKAHEAD_DT;
     const double vmax = ctx->max_speed_mps;
 
-    for (int step = 0; step < LOOKAHEAD_STEPS; ++step) {
-        if (step < 6) {
+    for (int step = 1; step <= LOOKAHEAD_STEPS; ++step) {
+        if (step <= 6) {
             rvx += ux * dt;
             rvy += uy * dt;
         }
+        rvx += wind_ax * dt;
+        rvy += wind_ay * dt;
         double vn = hypot(rvx, rvy);
         if (vn > vmax && vn > EPS_NORM) {
             double s = vmax / vn;
@@ -349,11 +362,56 @@ static double rollout_min_clearance(
                 worst_obs = i;
             }
         }
+        for (uint32_t i = 0; i < n_active_drops; ++i) {
+            const impact_t *p = &impacts[i];
+            if (step * dt < fmax(0.0, p->t_drop - 0.15)) continue;
+            double oc = hypot(rx - p->x, ry - p->y) - (p->radius + ctx->robot_radius);
+            if (oc < min_clear) min_clear = oc;
+            if (oc < worst_obs_clear) {
+                worst_obs_clear = oc;
+                worst_obs = n_obs + i;
+            }
+        }
     }
 
     if (out_threat_idx) *out_threat_idx = worst_obs;
     if (out_obs_clear) *out_obs_clear = worst_obs_clear;
     return min_clear;
+}
+
+/* Both padded and physical obstacle barriers use the same braking model. */
+static inline double obstacle_rhs(const cbf_shield_ctx_t *ctx, double d, double v_n,
+                                  double centrip, double eff_a_brake) {
+    double hocbf = -centrip - ctx->cbf_k1 * v_n - ctx->cbf_k2 * d;
+    if (v_n >= 0.0) return hocbf;
+    double h_ke = d - v_n * v_n / (2.0 * eff_a_brake);
+    return fmax(hocbf, v_n * v_n / (2.0 * fmax(d, 0.03)) - 3.5 * h_ke);
+}
+
+/* Near the impact center the radial normal is unreliable. Probe eight
+ * headings and keep the first with maximum minimum ground clearance. */
+static void drop_escape_normal(const cbf_shield_ctx_t *ctx, const shield_filter_io_t *io,
+                               uint32_t n_obs, double *nx, double *ny) {
+    const double q = 0.7071067811865475;
+    const double dir[8][2] = {
+        {1, 0}, {q, q}, {0, 1}, {-q, q}, {-1, 0}, {-q, -q}, {0, -1}, {q, -q}
+    };
+    double best = -INFINITY;
+    for (int k = 0; k < 8; ++k) {
+        double dx = dir[k][0], dy = dir[k][1];
+        double x = io->state.x + 0.65 * dx;
+        double y = io->state.y + 0.65 * dy;
+        double clearance = fmin(ctx->arena_half_w - fabs(x), ctx->arena_half_h - fabs(y));
+        for (uint32_t i = 0; i < n_obs; ++i) {
+            const shield_obstacle_t *ob = &io->obstacles[i];
+            clearance = fmin(clearance, hypot(x - ob->x, y - ob->y) - ob->radius);
+        }
+        if (clearance > best) {
+            best = clearance;
+            *nx = dx;
+            *ny = dy;
+        }
+    }
 }
 
 void cbf_shield_filter(
@@ -424,6 +482,10 @@ void cbf_shield_filter(
     uint32_t n_obs = io->n_obstacles;
     if (n_obs > SHIELD_MAX_OBSTACLES) n_obs = SHIELD_MAX_OBSTACLES;
     int bad_obstacle = 0;
+    if (!isfinite(io->friction_mu) || io->friction_mu < 0.0 ||
+        !isfinite(io->wind_ax) || !isfinite(io->wind_ay)) {
+        bad_obstacle = 1;
+    }
     int has_moving_obs = 0;
     for (uint32_t i = 0; i < n_obs; ++i) {
         const shield_obstacle_t *ob = &io->obstacles[i];
@@ -436,15 +498,50 @@ void cbf_shield_filter(
             has_moving_obs = 1;
         }
     }
+    uint32_t n_drops = io->n_drops;
+    if (n_drops > SHIELD_MAX_DROPS) n_drops = SHIELD_MAX_DROPS;
+    impact_t impacts[SHIELD_MAX_DROPS];
+    uint32_t n_active_drops = 0;
+    for (uint32_t i = 0; i < n_drops; ++i) {
+        const shield_drop_t *d = &io->drops[i];
+        if (!isfinite(d->x) || !isfinite(d->y) || !isfinite(d->z) ||
+            !isfinite(d->vx) || !isfinite(d->vy) || !isfinite(d->vz) ||
+            !isfinite(d->radius) || d->radius < 0.0) {
+            bad_obstacle = 1;
+            break;
+        }
+        if (d->z <= 0.0) continue;
+        double disc = d->vz * d->vz + 2.0 * SHIELD_GRAVITY_MPS2 * d->z;
+        double t_drop = (d->vz + sqrt(fmax(0.0, disc))) / SHIELD_GRAVITY_MPS2;
+        if (t_drop < 0.0) continue;
+        double x_land = d->x + d->vx * t_drop;
+        double y_land = d->y + d->vy * t_drop;
+        if (!isfinite(x_land) || !isfinite(y_land)) {
+            bad_obstacle = 1;
+            break;
+        }
+        /* Start a centered escape immediately, even outside the usual horizon. */
+        if (t_drop > 0.70 && hypot(px - x_land, py - y_land) >= DROP_CENTER_M) continue;
+        impacts[n_active_drops++] = (impact_t){x_land, y_land, d->radius, t_drop, d->z};
+    }
     if (bad_obstacle && !watchdog_tripped) {
         watchdog_tripped = 1;
         ctx->stats.watchdog_trips++;
     }
 
+    const double a_brake = 0.85 * ctx->max_accel_mps2;
+    const double eff_mu = (io->friction_mu > 0.0) ? fmin(fmax(io->friction_mu, 0.2), 1.0) : 1.0;
+    const double eff_a_max = ctx->max_accel_mps2 * eff_mu;
+    const double eff_a_brake = a_brake * eff_mu;
+    const double wind_ax = bad_obstacle ? 0.0 : io->wind_ax;
+    const double wind_ay = bad_obstacle ? 0.0 : io->wind_ay;
+    const int has_wind = ((wind_ax * wind_ax + wind_ay * wind_ay) > 1e-6) ? 1 : 0;
+    const double eff_margin = ctx->safety_margin_m + (has_wind ? 0.15 : 0.0);
+
     if (watchdog_tripped || ctx->mode == SHIELD_MODE_ESTOP) {
         u_des_x = -6.0 * vx;
         u_des_y = -6.0 * vy;
-        project_ball(&u_des_x, &u_des_y, ctx->max_accel_mps2);
+        project_ball(&u_des_x, &u_des_y, eff_a_max);
     }
     reply->watchdog_active = (uint32_t)watchdog_tripped;
 
@@ -452,7 +549,6 @@ void cbf_shield_filter(
     int m = 0;
     double min_h = 1e9;
     double min_phys_clear = 1e9;
-    const double a_brake = 0.85 * ctx->max_accel_mps2;
     const double wall_pad = ctx->robot_radius + 0.15;
 
     /* 1. Arena boundary HOCBF + Directional-KE constraints (4 walls) */
@@ -478,17 +574,19 @@ void cbf_shield_filter(
         if (wall_phys[w] < min_phys_clear) min_phys_clear = wall_phys[w];
         double v_n = vx * wall_nx[w] + vy * wall_ny[w]; /* >0 moving away from wall */
         double v_toward = (v_n < 0.0) ? -v_n : 0.0;
-        double h_ke = d - (v_toward * v_toward) / (2.0 * a_brake);
+        double h_ke = d - (v_toward * v_toward) / (2.0 * eff_a_brake);
         /* Linear constraint: n . u >= -k1 * v_n - k2 * d  AND directional KE braking */
         double rhs_hocbf = -ctx->cbf_k1 * v_n - ctx->cbf_k2 * d;
         double rhs_ke    = (v_toward > 0.0) ? ((v_toward * v_toward) / (2.0 * fmax(d, 0.03)) - 3.5 * h_ke) : -1e6;
         hs[m].ax  = wall_nx[w];
         hs[m].ay  = wall_ny[w];
-        hs[m].rhs = fmax(rhs_hocbf, rhs_ke);
+        hs[m].rhs = fmax(rhs_hocbf, rhs_ke) - (hs[m].ax * wind_ax + hs[m].ay * wind_ay);
         m++;
     }
 
     /* 2. Obstacle HOCBF + Directional-KE constraints (up to SHIELD_MAX_OBSTACLES) */
+    double physical_rhs[SHIELD_MAX_OBSTACLES];
+    const int obstacle_start = m;
     int n_closing = 0;
     if (!bad_obstacle) {
         for (uint32_t i = 0; i < n_obs && m < MAX_CONSTRAINTS; ++i) {
@@ -500,7 +598,7 @@ void cbf_shield_filter(
             double dist = hypot(rx, ry);
             double phys_d = dist - (ob->radius + ctx->robot_radius);
             if (phys_d < min_phys_clear) min_phys_clear = phys_d;
-            double safe_r = ob->radius + ctx->robot_radius + ctx->safety_margin_m;
+            double safe_r = ob->radius + ctx->robot_radius + eff_margin;
             double d = dist - safe_r;
             if (d < min_h) min_h = d;
 
@@ -512,16 +610,16 @@ void cbf_shield_filter(
             double v_tang_sq = fmax(0.0, (rvx * rvx + rvy * rvy) - v_n * v_n);
             double centrip = (dist > 0.05) ? (v_tang_sq / dist) : 0.0;
 
-            double rhs_hocbf = -centrip - ctx->cbf_k1 * v_n - ctx->cbf_k2 * d;
-            double h_ke = d - (v_toward * v_toward) / (2.0 * a_brake);
-            double rhs_ke = (v_toward > 0.0) ? ((v_toward * v_toward) / (2.0 * fmax(d, 0.03)) - 3.5 * h_ke) : -1e6;
-
+            double wind_n = nx * wind_ax + ny * wind_ay;
             hs[m].ax  = nx;
             hs[m].ay  = ny;
-            hs[m].rhs = fmax(rhs_hocbf, rhs_ke);
+            hs[m].rhs = obstacle_rhs(ctx, d, v_n, centrip, eff_a_brake) - wind_n;
+            physical_rhs[i] = obstacle_rhs(ctx, phys_d, v_n, centrip, eff_a_brake) - wind_n;
             m++;
         }
     }
+
+    const int obstacle_end = m;
 
     /* 3. Speed-ceiling barrier: v_max^2 - ||v||^2 >= 0 -> -v . u >= -alpha_v * (v_max^2 - ||v||^2) */
     double v_sq = vx * vx + vy * vy;
@@ -530,10 +628,53 @@ void cbf_shield_filter(
         double h_v = ctx->max_speed_mps - v_norm;
         hs[m].ax  = -vx / v_norm;
         hs[m].ay  = -vy / v_norm;
-        hs[m].rhs = -6.0 * h_v;
+        hs[m].rhs = -6.0 * h_v - (hs[m].ax * wind_ax + hs[m].ay * wind_ay);
         m++;
     }
 
+    /* Projected landing sites are stationary. Keep them last so an unreachable
+     * escape demand can be limited without weakening the ground/speed limits. */
+    const int ground_m = m;
+    for (uint32_t i = 0; !bad_obstacle && i < n_active_drops && m < MAX_CONSTRAINTS; ++i) {
+        const impact_t *d = &impacts[i];
+        double rx = px - d->x, ry = py - d->y;
+        double dist = hypot(rx, ry);
+        double nx = 1.0, ny = 0.0;
+        if (dist < DROP_CENTER_M) {
+            drop_escape_normal(ctx, io, n_obs, &nx, &ny);
+        } else {
+            nx = rx / dist;
+            ny = ry / dist;
+        }
+        double safe_r = d->radius + ctx->robot_radius + eff_margin;
+        double d_clear = dist - safe_r;
+        double urgency = 1.0 / fmax(d->t_drop, 0.05);
+        double v_n = vx * nx + vy * ny;
+        double v_toward = (v_n < 0.0) ? -v_n : 0.0;
+        double rhs;
+        if (d_clear < 0.0) {
+            double t_rem = fmax(d->t_drop, 0.08);
+            double req_a = 2.0 * ((-d_clear) - v_n * t_rem) / (t_rem * t_rem);
+            double hocbf = -ctx->cbf_k1 * v_n - fmin(ctx->cbf_k2 * urgency, 30.0) * d_clear;
+            rhs = fmax(req_a, hocbf);
+        } else {
+            double centrip = fmax(0.0, v_sq - v_n * v_n) / dist;
+            double hocbf = -centrip - ctx->cbf_k1 * v_n - ctx->cbf_k2 * d_clear;
+            double h_ke = d_clear - v_toward * v_toward / (2.0 * eff_a_brake);
+            double ke = (v_toward > 0.0)
+                        ? v_toward * v_toward / (2.0 * fmax(d_clear, 0.03)) - 3.5 * h_ke
+                        : -1e6;
+            rhs = fmax(hocbf, ke) * fmin(urgency, 4.0);
+        }
+        rhs = fmin(rhs, 0.90 * eff_a_max);
+        hs[m++] = (halfspace_t){nx, ny, rhs - (nx * wind_ax + ny * wind_ay)};
+        min_h = fmin(min_h, d_clear);
+        if (d->z <= 0.35) {
+            min_phys_clear = fmin(min_phys_clear, dist - (d->radius + ctx->robot_radius));
+        }
+    }
+
+    const int use_lookahead = n_obs >= 2u || has_moving_obs || n_active_drops > 0u;
     double u_safe_x = u_des_x;
     double u_safe_y = u_des_y;
     int infeasible_brake = 0;
@@ -543,7 +684,7 @@ void cbf_shield_filter(
         u_safe_x = u_des_x;
         u_safe_y = u_des_y;
     } else {
-        solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, ctx->max_accel_mps2, &u_safe_x, &u_safe_y);
+        solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, eff_a_max, &u_safe_x, &u_safe_y);
 
         /* Infeasibility Fail-Closed Guard: check residual halfspace violation */
         double max_viol = 0.0;
@@ -560,12 +701,12 @@ void cbf_shield_filter(
          * active halfspaces, solve exact 2x2 pairwise intersections and circle-line
          * intersections with ||u|| <= a_max (bounded O(m^2), zero globals).
          */
-        if (max_viol > 1e-3 && m > 1 && (n_obs >= 2u || has_moving_obs)) {
+        if (max_viol > 1e-3 && m > 1 && use_lookahead) {
             double best_vx = u_safe_x;
             double best_vy = u_safe_y;
             double best_d2 = 1e30;
             int found_exact = 0;
-            const double am = ctx->max_accel_mps2;
+            const double am = eff_a_max;
             const double am2 = am * am;
 
             for (int j = 0; j < m; ++j) {
@@ -635,6 +776,30 @@ void cbf_shield_filter(
                 }
             }
         }
+        if (max_viol > 1e-3 && m > ground_m) {
+            /* Even 90% of actuator authority may exceed the speed barrier.
+             * Project the escape onto the hard set, then cap only the drop
+             * demands at what that command achieves. Recheck every hard row. */
+            solve_cbf_qp_dykstra(u_safe_x, u_safe_y, hs, ground_m, eff_a_max,
+                                 &u_safe_x, &u_safe_y);
+            max_viol = 0.0;
+            for (int i = 0; i < m; ++i) {
+                double achieved = hs[i].ax * u_safe_x + hs[i].ay * u_safe_y;
+                if (i >= ground_m) hs[i].rhs = fmin(hs[i].rhs, achieved);
+                max_viol = fmax(max_viol, hs[i].rhs - achieved);
+            }
+        }
+        /* Braking in place can let a moving obstacle run us over. Retry
+         * without discretionary obstacle padding, keeping wall, speed and
+         * traction limits intact. Never accept an infeasible retry. */
+        if (max_viol > 1e-3 && has_moving_obs && eff_mu < 1.0 && !bad_obstacle) {
+            for (int i = obstacle_start; i < obstacle_end; ++i)
+                hs[i].rhs = physical_rhs[i - obstacle_start];
+            solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, eff_a_max, &u_safe_x, &u_safe_y);
+            max_viol = 0.0;
+            for (int i = 0; i < m; ++i)
+                max_viol = fmax(max_viol, hs[i].rhs - hs[i].ax * u_safe_x - hs[i].ay * u_safe_y);
+        }
         if (max_viol > 1e-3 || !isfinite(u_safe_x) || !isfinite(u_safe_y)) {
             infeasible_brake = 1;
             double v_norm = hypot(vx, vy);
@@ -642,8 +807,8 @@ void cbf_shield_filter(
                 /* Overflow-safe deadbeat fail-closed brake (no -200*1e306 -> Inf*0 NaN) */
                 double bx = 0.0, by = 0.0;
                 if (isfinite(v_norm)) {
-                    double brake_mag = (v_norm > (ctx->max_accel_mps2 / 200.0))
-                                       ? ctx->max_accel_mps2
+                    double brake_mag = (v_norm > (eff_a_max / 200.0))
+                                       ? eff_a_max
                                        : (200.0 * v_norm);
                     bx = -(vx / v_norm) * brake_mag;
                     by = -(vy / v_norm) * brake_mag;
@@ -652,8 +817,8 @@ void cbf_shield_filter(
                     double svy_s = vy * 1e-154;
                     double vn_s = hypot(svx_s, svy_s);
                     if (isfinite(vn_s) && vn_s > EPS_NORM) {
-                        bx = -(svx_s / vn_s) * ctx->max_accel_mps2;
-                        by = -(svy_s / vn_s) * ctx->max_accel_mps2;
+                        bx = -(svx_s / vn_s) * eff_a_max;
+                        by = -(svy_s / vn_s) * eff_a_max;
                     }
                 }
                 u_safe_x = isfinite(bx) ? bx : 0.0;
@@ -672,26 +837,29 @@ void cbf_shield_filter(
      *    or pincer trap. Strictly gated on !infeasible_brake so every candidate is
      *    projected through the 1-step HOCBF-QP and verified feasible (<= 1e-3).
      */
-    if (!infeasible_brake && !bad_obstacle && !watchdog_tripped &&
-        ctx->mode != SHIELD_MODE_ESTOP && n_obs > 0u &&
-        (n_obs >= 2u || has_moving_obs)) {
+    if (!infeasible_brake && !bad_obstacle && ctx->mode != SHIELD_MODE_ESTOP && use_lookahead) {
         uint32_t threat_idx = 0u;
         double base_obs_clear = 1e9;
         double base_clear = rollout_min_clearance(
-            ctx, px, py, vx, vy, u_safe_x, u_safe_y, io->obstacles, n_obs,
-            &threat_idx, &base_obs_clear
+            ctx, px, py, vx, vy, u_safe_x, u_safe_y, wind_ax, wind_ay, io->obstacles, n_obs,
+            impacts, n_active_drops, &threat_idx, &base_obs_clear
         );
         double obs_thresh = (n_closing >= 2 || (n_closing >= 1 && n_confining_walls >= 1))
-                            ? (ctx->safety_margin_m + 0.45)
-                            : (ctx->safety_margin_m + 0.25);
-        if (base_obs_clear < obs_thresh || base_clear < ctx->safety_margin_m) {
-            const shield_obstacle_t *th = &io->obstacles[threat_idx];
-            double drx = px - th->x;
-            double dry = py - th->y;
+                            ? (eff_margin + 0.45)
+                            : (eff_margin + 0.25);
+        if (base_obs_clear < obs_thresh || base_clear < eff_margin) {
+            double drx, dry;
+            if (threat_idx < n_obs) {
+                drx = px - io->obstacles[threat_idx].x;
+                dry = py - io->obstacles[threat_idx].y;
+            } else {
+                drx = px - impacts[threat_idx - n_obs].x;
+                dry = py - impacts[threat_idx - n_obs].y;
+            }
             double drn = hypot(drx, dry);
             double tx = (drn > EPS_NORM) ? (drx / drn) : 1.0;
             double ty = (drn > EPS_NORM) ? (dry / drn) : 0.0;
-            const double am = ctx->max_accel_mps2;
+            const double am = eff_a_max;
             const double diag = 0.7071067811865475 * am;
 
             double brake_x = -6.0 * vx;
@@ -741,7 +909,8 @@ void cbf_shield_filter(
                 if (c_viol > 1e-3) continue;
 
                 double c_clear = rollout_min_clearance(
-                    ctx, px, py, vx, vy, cx, cy, io->obstacles, n_obs, NULL, NULL
+                    ctx, px, py, vx, vy, cx, cy, wind_ax, wind_ay, io->obstacles, n_obs,
+                    impacts, n_active_drops, NULL, NULL
                 );
                 double c_score = c_clear - 1e-3 * hypot(cx - u_des_x, cy - u_des_y);
                 if (c_score > best_score && c_clear > base_clear + 0.02) {

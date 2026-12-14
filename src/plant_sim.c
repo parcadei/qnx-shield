@@ -12,6 +12,7 @@
  *   "fault=4" (Watchdog/Kill AI), "mode=0" (HUMAN_COLLAB warrant), "mode=1" (CAGED_FAST warrant),
  *   "mode=2" (ESTOP warrant), "tamper=1" (Send tampered 128B warrant -> proves MAC rejection!),
  *   "dyn=0|1" (Toggle static vs dynamic moving obstacle swarm),
+ *   "drive=ax,ay", "spawn=x,y,vx,vy", "drop=1|auto|x,y",
  *   "scenario=0..5" (Switch between 6 canonical showcase scenarios), "reset=1" (Reset both robots)
  */
 #define _DEFAULT_SOURCE
@@ -24,6 +25,7 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,8 +63,143 @@ static volatile uint32_t     g_fault_flags = 0;
 static volatile uint64_t     g_warrant_nonce = 1;
 static volatile int          g_dyn_obs = 1;
 static volatile int          g_scenario = 0;
+static volatile int          g_cond = 0; /* 0=DRY, 1=WET/ICE, 2=STORM */
 
 #define SIM_MAX_OBS SHIELD_MAX_OBSTACLES
+#define ROVER_RADIUS 0.25
+#define EVENT_BYTES 128
+
+typedef struct {
+    shield_drop_t body;
+    int active, shatter_ticks;
+} sim_drop_t;
+
+typedef struct {
+    double imp, x, y;
+} contact_t;
+
+#ifdef __QNX__
+static slog2_buffer_t g_plant_log;
+
+static void init_plant_log(void) {
+    slog2_buffer_set_config_t cfg = {0};
+    cfg.buffer_set_name = "plant_sim";
+    cfg.num_buffers = 1;
+    cfg.verbosity_level = SLOG2_INFO;
+    cfg.buffer_config[0].buffer_name = "physics";
+    cfg.buffer_config[0].num_pages = 4;
+    if (slog2_register(&cfg, &g_plant_log, 0) != 0) g_plant_log = NULL;
+}
+#endif
+
+/* Only fixed, JSON-safe messages and numeric fields, never raw UDP text. */
+static void queue_event(char ev_buf[EVENT_BYTES], const char *fmt, ...) {
+    char msg[EVENT_BYTES];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, args);
+    va_end(args);
+#ifdef __QNX__
+    if (g_plant_log) slog2f(g_plant_log, 0x300, SLOG2_INFO, "%s", msg);
+#endif
+    size_t len = strlen(ev_buf);
+    if (len && len + 3 + strlen(msg) < EVENT_BYTES) {
+        memcpy(ev_buf + len, " | ", 3);
+        len += 3;
+    } else {
+        len = 0;
+    }
+    memcpy(ev_buf + len, msg, strlen(msg) + 1);
+}
+
+static double clamp_axis(double x, double limit) {
+    return fmax(-limit, fmin(limit, x));
+}
+
+static int parse_vector(const char *s, double *v, int count) {
+    for (int i = 0; i < count; ++i) {
+        char *end;
+        v[i] = strtod(s, &end);
+        if (s == end || !isfinite(v[i])) return 0;
+        if (i == count - 1) return *end == '\0';
+        if (*end != ',') return 0;
+        s = end + 1;
+    }
+    return 0;
+}
+
+static void spawn_drop(sim_drop_t *drops, double x, double y, char *ev_buf) {
+    for (int i = 0; i < SHIELD_MAX_DROPS; ++i) {
+        if (drops[i].active) continue;
+        drops[i] = (sim_drop_t){ {x, y, 4.5, 0.0, 0.0, 0.0, 0.42}, 1, 0 };
+        queue_event(ev_buf, "3D CRATE DROP z=4.5m");
+        return;
+    }
+}
+
+static shield_obstacle_t spawn_hazard(const double v[4], double sx, double sy) {
+    double x = clamp_axis(v[0], 3.8), y = clamp_axis(v[1], 2.3);
+    double dx = x - sx, dy = y - sy, dist = hypot(dx, dy);
+    if (dist < 1.25) {
+        if (dist > 1e-9) {
+            x = clamp_axis(sx + (1.25 + 1e-9) * dx / dist, 3.8);
+            y = clamp_axis(sy + (1.25 + 1e-9) * dy / dist, 2.3);
+        }
+        /* A wall can clip the radial push. Fall back to the open side. */
+        if (hypot(x - sx, y - sy) < 1.25) {
+            x = sx + (sx > 0.0 ? -1.25 : 1.25);
+            y = clamp_axis(sy, 2.3);
+        }
+    }
+    return (shield_obstacle_t){x, y, v[2], v[3], 0.28};
+}
+
+/* Restitution acts on relative normal speed only; preserve tangential motion. */
+static void resolve_contact(double *vx, double *vy, double ovx, double ovy,
+                            double nx, double ny, double bx, double by,
+                            double crush_imp, contact_t *hit) {
+    double v_rel_n = (*vx - ovx) * nx + (*vy - ovy) * ny;
+    double imp = crush_imp;
+    if (imp > 0.0 || v_rel_n < 0.0) {
+        if (imp == 0.0) imp = -(1.0 + 0.75) * v_rel_n;
+        *vx += imp * nx;
+        *vy += imp * ny;
+    } else {
+        imp = fmax(0.6, hypot(*vx - ovx, *vy - ovy));
+    }
+    if (imp > hit->imp) *hit = (contact_t){imp, bx, by};
+}
+
+static void bounce_circle(double *x, double *y, double *vx, double *vy,
+                          const shield_obstacle_t *ob, double crush_imp, contact_t *hit) {
+    double dx = *x - ob->x, dy = *y - ob->y, dist = hypot(dx, dy);
+    double min_dist = ob->radius + ROVER_RADIUS;
+    if (dist >= min_dist) return;
+    double nx = dist > 1e-9 ? dx / dist : (ob->x > 0.0 ? -1.0 : 1.0);
+    double ny = dist > 1e-9 ? dy / dist : 0.0;
+    *x = ob->x + nx * min_dist;
+    *y = ob->y + ny * min_dist;
+    resolve_contact(vx, vy, ob->vx, ob->vy, nx, ny,
+                    ob->x + nx * ob->radius, ob->y + ny * ob->radius, crush_imp, hit);
+}
+
+static void bounce_walls(double *x, double *y, double *vx, double *vy, contact_t *hit) {
+    contact_t wall = {0};
+    if (fabs(*x) > 4.5 - ROVER_RADIUS) {
+        double nx = *x > 0.0 ? -1.0 : 1.0;
+        *x = -nx * (4.5 - ROVER_RADIUS);
+        if (*vx * nx < 0.0)
+            resolve_contact(vx, vy, 0.0, 0.0, nx, 0.0, -nx * 4.5, *y, 0.0, &wall);
+    }
+    if (fabs(*y) > 3.0 - ROVER_RADIUS) {
+        double ny = *y > 0.0 ? -1.0 : 1.0;
+        *y = -ny * (3.0 - ROVER_RADIUS);
+        if (*vy * ny < 0.0)
+            resolve_contact(vx, vy, 0.0, 0.0, 0.0, ny, *x, -ny * 3.0, 0.0, &wall);
+    }
+    /* Reflect even slow contacts, but don't charge HP for resting against a wall. */
+    if (wall.imp >= 0.6 && wall.imp > hit->imp) *hit = wall;
+}
 
 static void init_scenario(
     int scen,
@@ -131,7 +268,7 @@ static void init_scenario(
         obs[1] = (shield_obstacle_t){  1.65,  0.00,  0.00,  0.65, 0.28 };
         obs[2] = (shield_obstacle_t){ -3.40,  2.25,  0.80,  0.00, 0.26 };
         obs[3] = (shield_obstacle_t){  3.40, -2.25, -0.78,  0.00, 0.26 };
-        obs[4] = (shield_obstacle_t){ -3.15, -1.00,  0.00,  0.65, 0.26 };
+        obs[4] = (shield_obstacle_t){ -2.15, -1.00,  0.00,  0.65, 0.26 };
         obs[5] = (shield_obstacle_t){  3.15,  1.00,  0.00, -0.68, 0.26 };
         obs[6] = (shield_obstacle_t){  2.60,  0.90, -0.52, -0.32, 0.26 };
     }
@@ -144,17 +281,8 @@ static void step_obstacles_scenario(
     double dt,
     double sim_t,
     double sx, double sy,
-    double svx, double svy,
-    int dyn_enabled
+    double svx, double svy
 ) {
-    if (!dyn_enabled) {
-        for (int i = 0; i < n_obs; ++i) {
-            obs[i].vx = 0.0;
-            obs[i].vy = 0.0;
-        }
-        return;
-    }
-
     if (scen == 0) {
         /* Scenario 0: Central pillar + orbiting human + 2 AGV lanes + 2 vertical shuttles + interceptor */
         obs[0].vx = 0.0; obs[0].vy = 0.0;
@@ -572,6 +700,19 @@ int main(int argc, char **argv) {
     double sx = -3.6, sy = -0.3, svx = 0.0, svy = 0.0;
     double ux = -3.6, uy = -0.3, uvx = 0.0, uvy = 0.0;
     uint32_t unfiltered_hits = 0, shield_hits = 0;
+    double u_hp = 100.0, s_hp = 100.0;
+    int u_bounce_cd = 0, u_bounce_pending = 0, s_in_contact = 0;
+    double u_bounce_x = 0.0, u_bounce_y = 0.0, u_imp_pending = 0.0;
+    sim_drop_t drops[SHIELD_MAX_DROPS] = {0};
+    double drive_ax = 0.0, drive_ay = 0.0;
+    uint32_t drive_until_seq = 0, dynamic_ticks = 0;
+    int driving = 0;
+    uint64_t last_restarts = 0, last_rejects = 0;
+    char ev_buf[EVENT_BYTES] = "";
+#ifdef __QNX__
+    init_plant_log();
+#endif
+    queue_event(ev_buf, "QNX-Shield plant online");
 
     /* Active obstacle array (up to SHIELD_MAX_OBSTACLES = 8) */
     shield_obstacle_t obs[SIM_MAX_OBS];
@@ -583,6 +724,7 @@ int main(int argc, char **argv) {
     int wp_idx = 0;
     init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
 
+    int scenario_obs = n_obs;
     const double dt = 0.005; /* 200 Hz deterministic loop (5 ms period) */
     uint32_t seq = 0;
     double sim_t = 0.0;
@@ -624,14 +766,33 @@ int main(int argc, char **argv) {
         prev_tick_ns = tick_ns;
 
         /* Poll all queued non-blocking UDP control commands from dashboard */
-        char cbuf[128];
+        if (u_bounce_cd > 0) --u_bounce_cd;
+        char cbuf[2048];
         ssize_t cn;
         while ((cn = recv(rx_sock, cbuf, sizeof(cbuf) - 1, 0)) > 0) {
             cbuf[cn] = '\0';
-            if (strncmp(cbuf, "fault=", 6) == 0) {
+            double v[4];
+            if (strncmp(cbuf, "drive=", 6) == 0 && parse_vector(cbuf + 6, v, 2)) {
+                drive_ax = clamp_axis(v[0], 8.0);
+                drive_ay = clamp_axis(v[1], 8.0);
+                drive_until_seq = seq + 80u;
+                driving = 1;
+                queue_event(ev_buf, "MANUAL DRIVE override");
+            } else if (strncmp(cbuf, "spawn=", 6) == 0 && parse_vector(cbuf + 6, v, 4)) {
+                int slot = n_obs < SIM_MAX_OBS ? n_obs++ : SIM_MAX_OBS - 1;
+                if (slot < scenario_obs) scenario_obs = slot;
+                obs[slot] = spawn_hazard(v, sx, sy);
+                queue_event(ev_buf, "HAZARD SPAWNED");
+            } else if (strcmp(cbuf, "drop=1") == 0 || strcmp(cbuf, "drop=auto") == 0) {
+                spawn_drop(drops, clamp_axis(sx, 3.4), clamp_axis(sy, 1.9), ev_buf);
+            } else if (strncmp(cbuf, "drop=", 5) == 0 && parse_vector(cbuf + 5, v, 2)) {
+                spawn_drop(drops, clamp_axis(v[0], 3.5), clamp_axis(v[1], 2.0), ev_buf);
+            } else if (strncmp(cbuf, "fault=", 6) == 0) {
                 g_fault_flags = (uint32_t)atoi(cbuf + 6);
+                queue_event(ev_buf, "fault=%u", g_fault_flags);
                 set_cpu_bomb_ctl((g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0);
             } else if (strncmp(cbuf, "kill_ai=1", 9) == 0) {
+                queue_event(ev_buf, "kill_ai=1 | watchdog");
                 trigger_kill_ai();
                 kill_wd_until_ns = tick_ns + 350000000ULL; /* 350ms visible watchdog during HAM restart */
 #ifndef __QNX__
@@ -640,34 +801,51 @@ int main(int argc, char **argv) {
                 printf("[plant_sim] LIVE FAULT: slay -9 ai_planner_untrusted triggered\n");
                 fflush(stdout);
             } else if (strncmp(cbuf, "mode=", 5) == 0) {
-                apply_mode_warrant(shield_fd, (uint32_t)atoi(cbuf + 5), 0);
+                uint32_t mode = (uint32_t)atoi(cbuf + 5);
+                apply_mode_warrant(shield_fd, mode, 0);
+                queue_event(ev_buf, "mode=%u requested", mode);
             } else if (strncmp(cbuf, "tamper=1", 8) == 0) {
                 apply_mode_warrant(shield_fd, SHIELD_MODE_CAGED_FAST, 1);
+                queue_event(ev_buf, "tamper=1 | modified warrant sent");
+            } else if (strncmp(cbuf, "cond=", 5) == 0) {
+                char *end;
+                long value = strtol(cbuf + 5, &end, 10);
+                if (end == cbuf + 5 || *end != '\0') continue;
+                g_cond = value < 0 ? 0 : value > 2 ? 2 : (int)value;
+                queue_event(ev_buf, "%s", g_cond == 2 ? "ENV COND -> STORM (mu=0.65+wind)" :
+                                          g_cond == 1 ? "ENV COND -> WET/ICE (mu=0.40)" :
+                                                        "ENV COND -> DRY");
             } else if (strncmp(cbuf, "dyn=", 4) == 0) {
                 g_dyn_obs = (atoi(cbuf + 4) != 0) ? 1 : 0;
-                if (g_dyn_obs) {
-                    int all_zero = 1;
-                    for (int i = 0; i < n_obs; ++i) {
-                        if (hypot(obs[i].vx, obs[i].vy) > 1e-3) { all_zero = 0; break; }
-                    }
-                    if (all_zero) {
-                        init_scenario(g_scenario, obs, &n_obs,
-                                      &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
-                    }
+                queue_event(ev_buf, "dyn=%d", g_dyn_obs);
+            } else if (strncmp(cbuf, "scenario=", 9) == 0 || strcmp(cbuf, "reset=1") == 0) {
+                int switching = cbuf[0] == 's';
+                if (switching) {
+                    int next_scen = atoi(cbuf + 9);
+                    if (next_scen < 0) next_scen = 0;
+                    if (next_scen > 5) next_scen = 5;
+                    g_scenario = next_scen;
+                    g_dyn_obs = 1;
+                    queue_event(ev_buf, "scenario=%d", g_scenario);
+                } else {
+                    queue_event(ev_buf, "reset=1");
+                    jitter_max_ns = 0;
+                    jitter_count = jitter_idx = 0;
                 }
-                printf("[plant_sim] Dynamic moving obstacles -> %s\n", g_dyn_obs ? "ON" : "OFF (static)");
-                fflush(stdout);
-            } else if (strncmp(cbuf, "scenario=", 9) == 0) {
-                int next_scen = atoi(cbuf + 9);
-                if (next_scen < 0) next_scen = 0;
-                if (next_scen > 5) next_scen = 5;
-                g_scenario = next_scen;
-                g_dyn_obs = 1;
                 unfiltered_hits = shield_hits = 0;
-                g_fault_flags = (g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
+                u_hp = s_hp = 100.0;
+                u_bounce_cd = u_bounce_pending = s_in_contact = 0;
+                u_imp_pending = 0.0;
+                driving = 0;
+                dynamic_ticks = 0;
+                memset(drops, 0, sizeof(drops));
+                kill_wd_until_ns = 0;
+                g_fault_flags = (switching && g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
                 set_cpu_bomb_ctl(0);
                 init_scenario(g_scenario, obs, &n_obs,
                               &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
+                scenario_obs = n_obs;
+                if (!switching) continue;
                 /* Scenario 5 applies a signed 40%-degraded-brake warrant; fail-closed if stats read fails or ESTOP active */
                 shield_stats_t cur_st;
                 memset(&cur_st, 0, sizeof(cur_st));
@@ -693,21 +871,8 @@ int main(int argc, char **argv) {
                 }
                 printf("[plant_sim] Scenario switched -> %d (n_obs=%d)\n", g_scenario, n_obs);
                 fflush(stdout);
-            } else if (strncmp(cbuf, "reset=1", 7) == 0) {
-                unfiltered_hits = shield_hits = 0;
-                g_fault_flags = 0;
-                kill_wd_until_ns = 0;
-                jitter_max_ns = 0;
-                jitter_count = 0;
-                jitter_idx = 0;
-                init_scenario(g_scenario, obs, &n_obs,
-                              &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
-                set_cpu_bomb_ctl(0);
             }
         }
-
-        /* Update active scenario obstacles */
-        step_obstacles_scenario(g_scenario, obs, n_obs, dt, sim_t, sx, sy, svx, svy, g_dyn_obs);
 
         /* Advance waypoint when QNX-Shield robot reaches goal */
         double gx = wp_x[wp_idx], gy = wp_y[wp_idx];
@@ -738,6 +903,17 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (seq == drive_until_seq) driving = 0;
+        if (driving) {
+            raw_ax = drive_ax;
+            raw_ay = drive_ay;
+        }
+
+        const int cond = g_cond;
+        const double mu = cond == 2 ? 0.65 : cond == 1 ? 0.40 : 1.0;
+        const double wx = cond == 2 ? 1.25 * sin(0.75 * sim_t) : 0.0;
+        const double wy = cond == 2 ? 1.45 * cos(0.55 * sim_t) : 0.0;
+
         /* Build atomic IPC payload for /dev/cbf_shield */
         uint64_t t_now = now_mono_ns();
         int wd_forced = ((g_fault_flags & FAULT_WATCHDOG_TIMEOUT) != 0) || (t_now < kill_wd_until_ns);
@@ -746,24 +922,65 @@ int main(int argc, char **argv) {
         io.state = (shield_state_t){sx, sy, svx, svy, t_now, seq, 0};
         io.cmd   = (shield_cmd_req_t){
             raw_ax, raw_ay,
-            wd_forced ? (t_now - 60000000ULL) : t_now,
+            0,
             seq, g_fault_flags | (wd_forced ? FAULT_WATCHDOG_TIMEOUT : 0u)
         };
+        io.friction_mu = mu;
+        io.wind_ax = wx;
+        io.wind_ay = wy;
         io.n_obstacles = (uint32_t)n_obs;
         memcpy(io.obstacles, obs, sizeof(shield_obstacle_t) * (size_t)n_obs);
 
+        if (!g_dyn_obs) {
+            for (int i = 0; i < n_obs; ++i) io.obstacles[i].vx = io.obstacles[i].vy = 0.0;
+        }
+        for (int i = 0; i < SHIELD_MAX_DROPS; ++i) {
+            if (drops[i].active && drops[i].body.z > 0.0)
+                io.drops[io.n_drops++] = drops[i].body;
+        }
+
         shield_cmd_reply_t rep;
         memset(&rep, 0, sizeof(rep));
+        io.cmd.timestamp_ns = now_mono_ns();
+        if (wd_forced) io.cmd.timestamp_ns -= 60000000ULL;
         if (ipc_filter(shield_fd, &io, &rep) != 0) {
+            rep.mode = SHIELD_MODE_ESTOP;
             /* Fail-closed: if IPC fails, zero-energy emergency brake */
             rep.ax_safe = -6.0 * svx;
             rep.ay_safe = -6.0 * svy;
             rep.watchdog_active = 1;
         }
 
+        /* Advance the cell and the rovers over the same fixed interval. The
+         * orbit clock also pauses so releasing ESTOP never teleports a pylon. */
+        int moving = g_dyn_obs && rep.mode != SHIELD_MODE_ESTOP;
+        if (moving) {
+            ++dynamic_ticks;
+            step_obstacles_scenario(g_scenario, obs, scenario_obs, dt, dynamic_ticks * dt,
+                                    sx, sy, svx, svy);
+            for (int i = scenario_obs; i < n_obs; ++i) {
+                shield_obstacle_t *ob = &obs[i];
+                ob->x += ob->vx * dt;
+                ob->y += ob->vy * dt;
+                if (fabs(ob->x) > 4.5 - ob->radius) {
+                    ob->x = clamp_axis(ob->x, 4.5 - ob->radius);
+                    ob->vx = -ob->vx;
+                }
+                if (fabs(ob->y) > 3.0 - ob->radius) {
+                    ob->y = clamp_axis(ob->y, 3.0 - ob->radius);
+                    ob->vy = -ob->vy;
+                }
+            }
+        }
+
         /* Integrate QNX-Shield robot */
-        svx += rep.ax_safe * dt;
-        svy += rep.ay_safe * dt;
+        if (rep.mode == SHIELD_MODE_ESTOP) {
+            svx = svy = 0.0; /* Parking brake holds even in crosswind. */
+        } else {
+            /* Filter has already limited the actuator to warrant x traction. */
+            svx += (rep.ax_safe + wx) * dt;
+            svy += (rep.ay_safe + wy) * dt;
+        }
         sx  += svx * dt;
         sy  += svy * dt;
 
@@ -780,31 +997,103 @@ int main(int argc, char **argv) {
             u_ax = 3.2 * (1.5 * (dx / dn) - uvx);
             u_ay = 3.2 * (1.5 * (dy / dn) - uvy);
         }
-        uvx += u_ax * dt;
-        uvy += u_ay * dt;
-        /* Keep unfiltered robot inside arena box so it stays visible on screen */
-        ux += uvx * dt; uy += uvy * dt;
-        if (ux > 4.2)  { ux = 4.2;  uvx = -0.3 * uvx; }
-        if (ux < -4.2) { ux = -4.2; uvx = -0.3 * uvx; }
-        if (uy > 2.7)  { uy = 2.7;  uvy = -0.3 * uvy; }
-        if (uy < -2.7) { uy = -2.7; uvy = -0.3 * uvy; }
-
-        int u_colliding = 0, s_colliding = 0;
-        for (int i = 0; i < n_obs; ++i) {
-            if (hypot(ux - obs[i].x, uy - obs[i].y) < obs[i].radius + 0.25) u_colliding = 1;
-            if (hypot(sx - obs[i].x, sy - obs[i].y) < obs[i].radius + 0.25) s_colliding = 1;
+        if (driving) {
+            u_ax = drive_ax;
+            u_ay = drive_ay;
         }
-        if (u_colliding) unfiltered_hits++;
-        if (s_colliding) shield_hits++;
+        const double demand = hypot(u_ax, u_ay);
+        if (demand > 6.0 * mu) {
+            u_ax *= 6.0 * mu / demand;
+            u_ay *= 6.0 * mu / demand;
+        }
+        uvx += (u_ax + wx) * dt;
+        uvy += (u_ay + wy) * dt;
+        ux += uvx * dt; uy += uvy * dt;
+
+        contact_t hit = {0};
+        double s_imp = 0.0;
+        int crushed = 0;
+        for (int i = 0; i < SHIELD_MAX_DROPS; ++i) {
+            sim_drop_t *drop = &drops[i];
+            if (!drop->active) continue;
+            if (drop->shatter_ticks > 0) {
+                if (--drop->shatter_ticks == 0) drop->active = 0;
+                continue;
+            }
+            shield_drop_t *d = &drop->body;
+            d->vz -= SHIELD_GRAVITY_MPS2 * dt;
+            d->z += d->vz * dt;
+            d->x += d->vx * dt;
+            d->y += d->vy * dt;
+            if (d->z > 0.0) continue;
+            d->z = 0.0;
+            drop->shatter_ticks = 30;
+            double imp = fmax(2.5, fabs(d->vz) * 0.55);
+            if (hypot(ux - d->x, uy - d->y) < d->radius + ROVER_RADIUS) {
+                shield_obstacle_t crate = {d->x, d->y, d->vx, d->vy, d->radius};
+                bounce_circle(&ux, &uy, &uvx, &uvy, &crate, imp, &hit);
+                crushed = 1;
+                queue_event(ev_buf, "UNFILTERED CRUSHED BY 3D CRATE");
+            }
+            if (hypot(sx - d->x, sy - d->y) >= d->radius + ROVER_RADIUS) {
+                queue_event(ev_buf, "QNX-SHIELD EVADED 3D CRATE");
+            } else {
+                ++shield_hits;
+                s_hp = fmax(0.0, s_hp - fmax(4.0, 5.5 * imp));
+                queue_event(ev_buf, "QNX-SHIELD HIT BY 3D CRATE");
+            }
+        }
+
+        /* Spawn at the tick boundary: the next IPC frame sees the full 4.5 m. */
+        if (moving && dynamic_ticks % 1600u == 0u) {
+            spawn_drop(drops, clamp_axis(sx + 0.75 * svx, 3.4),
+                       clamp_axis(sy + 0.75 * svy, 1.9), ev_buf);
+        }
+
+        for (int i = 0; i < n_obs; ++i) {
+            shield_obstacle_t ob = obs[i];
+            if (!moving) ob.vx = ob.vy = 0.0;
+            bounce_circle(&ux, &uy, &uvx, &uvy, &ob, 0.0, &hit);
+            if (hypot(sx - ob.x, sy - ob.y) < ob.radius + ROVER_RADIUS)
+                s_imp = fmax(s_imp, fmax(0.6, hypot(svx - ob.vx, svy - ob.vy)));
+        }
+        bounce_walls(&ux, &uy, &uvx, &uvy, &hit);
+        if (fabs(sx) > 4.5 - ROVER_RADIUS || fabs(sy) > 3.0 - ROVER_RADIUS)
+            s_imp = fmax(s_imp, fmax(0.6, hypot(svx, svy)));
+        if (s_imp > 0.0 && !s_in_contact) {
+            ++shield_hits;
+            s_hp = fmax(0.0, s_hp - fmax(4.0, 5.5 * s_imp));
+            queue_event(ev_buf, "QNX-SHIELD IMPACT | hp=%.0f%%", s_hp);
+        }
+        s_in_contact = s_imp > 0.0;
+        if (hit.imp > 0.0 && (u_bounce_cd == 0 || crushed)) {
+            ++unfiltered_hits;
+            u_bounce_cd = 25;
+            u_hp = fmax(0.0, u_hp - fmax(4.0, 5.5 * hit.imp));
+            u_bounce_pending = 1;
+            u_bounce_x = hit.x;
+            u_bounce_y = hit.y;
+            u_imp_pending = hit.imp;
+            queue_event(ev_buf, "UNFILTERED IMPACT | imp=%.2fm/s | hp=%.0f%%", hit.imp, u_hp);
+        }
 
         /* Broadcast JSON telemetry at ~33 Hz (every 6th tick) */
         if ((seq % 6u) == 0u) {
             shield_stats_t st;
             memset(&st, 0, sizeof(st));
-            (void)ipc_get_stats(shield_fd, &st);
+            int have_stats = ipc_get_stats(shield_fd, &st) == 0;
 #ifdef __QNX__
             read_ham_state(&ham_restarts, &ai_pid);
 #endif
+            if (last_restarts != ham_restarts) {
+                queue_event(ev_buf, "HAM restarts=%llu", (unsigned long long)ham_restarts);
+                last_restarts = ham_restarts;
+            }
+            if (have_stats && last_rejects != st.warrant_rejects) {
+                queue_event(ev_buf, "Warrant rejected | w_rej=%llu",
+                            (unsigned long long)st.warrant_rejects);
+                last_rejects = st.warrant_rejects;
+            }
             uint64_t jitter_p50_ns = 0, jitter_p99_ns = 0;
             if (jitter_count > 0) {
                 uint64_t jtmp[JITTER_RING_SIZE];
@@ -821,9 +1110,10 @@ int main(int argc, char **argv) {
             for (int i = 0; i < n_obs && olen + 2 < sizeof(obs_json); ++i) {
                 w = snprintf(
                     obs_json + olen, sizeof(obs_json) - olen,
-                    "%s[%.3f,%.3f,%.3f,%.3f,%.3f]",
+                    "%s[%.3f,%.3f,%.3f,%.6g,%.6g]",
                     (i > 0) ? "," : "",
-                    obs[i].x, obs[i].y, obs[i].radius, obs[i].vx, obs[i].vy
+                    obs[i].x, obs[i].y, obs[i].radius,
+                    moving ? obs[i].vx : 0.0, moving ? obs[i].vy : 0.0
                 );
                 if (w > 0 && olen + (size_t)w < sizeof(obs_json)) {
                     olen += (size_t)w;
@@ -834,15 +1124,35 @@ int main(int argc, char **argv) {
                 obs_json[olen] = '\0';
             }
 
+            char drops_json[SHIELD_MAX_DROPS * 128 + 3] = "[";
+            size_t dlen = 1;
+            for (int i = 0; i < SHIELD_MAX_DROPS; ++i) {
+                if (!drops[i].active) continue;
+                const shield_drop_t *d = &drops[i].body;
+                double disc = d->vz * d->vz + 2.0 * SHIELD_GRAVITY_MPS2 * d->z;
+                double t_drop = (d->vz + sqrt(fmax(0.0, disc))) / SHIELD_GRAVITY_MPS2;
+                w = snprintf(drops_json + dlen, sizeof(drops_json) - dlen,
+                             "%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]",
+                             dlen == 1 ? "" : ",", d->x, d->y, d->z, d->radius,
+                             t_drop, d->x + d->vx * t_drop, d->y + d->vy * t_drop);
+                if (w > 0 && dlen + (size_t)w + 1 < sizeof(drops_json)) dlen += (size_t)w;
+            }
+            drops_json[dlen++] = ']';
+            drops_json[dlen] = '\0';
+            char bounce_json[64] = "null";
+            if (u_bounce_pending)
+                snprintf(bounce_json, sizeof(bounce_json), "[%.3f,%.3f]", u_bounce_x, u_bounce_y);
             char jbuf[4096];
             int jlen = snprintf(
                 jbuf, sizeof(jbuf),
                 "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
+                "\"cond\":%d,\"mu\":%.2f,\"wx\":%.3f,\"wy\":%.3f,"
                 "\"goal\":[%.3f,%.3f],"
                 "\"shield\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
                 "\"unfiltered\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"hit\":%d,\"hits\":%u},"
-                "\"obs\":%s,"
+                "\"obs\":%s,\"drops\":%s,\"u_hp\":%.2f,\"s_hp\":%.2f,\"u_imp\":%.3f,"
+                "\"u_bounce\":%s,\"ev\":\"%s\","
                 "\"stats\":{\"cycles\":%llu,\"clamps\":%llu,\"violations\":%llu,\"wd_trips\":%llu,"
                 "\"w_ok\":%llu,\"w_rej\":%llu,\"solve_ns\":%llu,\"p50_ns\":%llu,\"p99_ns\":%llu,\"max_ns\":%llu,"
                 "\"jitter_p50_ns\":%llu,\"jitter_p99_ns\":%llu,\"jitter_max_ns\":%llu,"
@@ -857,11 +1167,12 @@ int main(int argc, char **argv) {
                 g_scenario,
                 g_fault_flags, rep.mode, st.aps_partition_id,
                 (g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0,
+                cond, mu, wx, wy,
                 gx, gy,
                 sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,
-                ux, uy, uvx, uvy, u_colliding, unfiltered_hits,
-                obs_json,
+                ux, uy, uvx, uvy, u_bounce_pending, unfiltered_hits,
+                obs_json, drops_json, u_hp, s_hp, u_imp_pending, bounce_json, ev_buf,
                 (unsigned long long)st.total_cycles,
                 (unsigned long long)st.total_clamps,
                 (unsigned long long)st.total_violations,
@@ -879,8 +1190,12 @@ int main(int argc, char **argv) {
                 ai_pid
             );
             if (jlen > 0 && (size_t)jlen < sizeof(jbuf)) {
-                (void)sendto(tx_sock, jbuf, (size_t)jlen, 0,
-                             (struct sockaddr *)&dash_addr, sizeof(dash_addr));
+                if (sendto(tx_sock, jbuf, (size_t)jlen, 0,
+                           (struct sockaddr *)&dash_addr, sizeof(dash_addr)) == jlen) {
+                    u_bounce_pending = 0;
+                    u_imp_pending = 0.0;
+                    ev_buf[0] = '\0';
+                }
             }
         }
 

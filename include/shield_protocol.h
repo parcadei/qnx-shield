@@ -20,6 +20,8 @@
 
 #define SHIELD_DEVICE_PATH      "/dev/cbf_shield"
 #define SHIELD_MAX_OBSTACLES    8
+#define SHIELD_MAX_DROPS        2
+#define SHIELD_GRAVITY_MPS2     9.81
 #define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */
 #define SHIELD_WARRANT_VERSION  1u
 
@@ -46,6 +48,16 @@ typedef struct {
     double vy;      /* m/s    */
     double radius;  /* meters */
 } shield_obstacle_t;
+
+typedef struct {
+    double x;      /* meters */
+    double y;      /* meters */
+    double z;      /* meters above floor (> 0 while airborne) */
+    double vx;     /* m/s */
+    double vy;     /* m/s */
+    double vz;     /* m/s (upward-positive; dvz/dt = -SHIELD_GRAVITY_MPS2) */
+    double radius; /* meters */
+} shield_drop_t;
 
 /* 2D double-integrator robot state */
 typedef struct {
@@ -113,8 +125,12 @@ typedef struct {
     shield_state_t    state;
     shield_cmd_req_t  cmd;
     uint32_t          n_obstacles;
-    uint32_t          _pad;
+    uint32_t          n_drops;
     shield_obstacle_t obstacles[SHIELD_MAX_OBSTACLES];
+    shield_drop_t     drops[SHIELD_MAX_DROPS];
+    double friction_mu; /* Surface friction in (0, 1]; zero defaults to dry (1.0). */
+    double wind_ax;     /* Crosswind acceleration X (m/s^2). */
+    double wind_ay;     /* Crosswind acceleration Y (m/s^2). */
 } shield_filter_io_t;
 
 /* Live status snapshot for dashboard / CLI diagnostics */

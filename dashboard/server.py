@@ -10,15 +10,29 @@ on UDP :9877.
 from __future__ import annotations
 
 import json
+import math
 import os
 import socket
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlsplit
 
 DASH_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = (DASH_DIR / "assets").resolve()
+ASSET_TYPES = {
+    ".bin": "application/octet-stream",
+    ".json": "application/json; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+}
 ROOT_DIR = DASH_DIR.parent
 RECEIPTS_DIR = ROOT_DIR / "receipts"
 BENCH_RECEIPT_PATH = RECEIPTS_DIR / "bench_1b_and_batch.json"
@@ -36,6 +50,7 @@ HTTP_HOST = os.environ.get("QNX_SHIELD_HTTP_HOST", "127.0.0.1")
 HTTP_PORT = int(os.environ.get("QNX_SHIELD_HTTP_PORT", "8080"))
 
 _lock = threading.Lock()
+_events: deque[dict] = deque(maxlen=32)
 _latest_json: str = json.dumps({"waiting": True})
 _rx_packets: int = 0
 _last_rx_mono: float = 0.0
@@ -64,14 +79,63 @@ def udp_listener() -> None:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("0.0.0.0", UDP_RX_PORT))
     print(f"[dashboard] Listening for QNX-Shield UDP telemetry on 0.0.0.0:{UDP_RX_PORT}", flush=True)
+    previous = {}
     while True:
         data, _ = sock.recvfrom(8192)
-        txt = data.decode("utf-8", errors="ignore").strip()
-        if txt.startswith("{") and txt.endswith("}"):
-            with _lock:
-                _latest_json = txt
-                _rx_packets += 1
-                _last_rx_mono = time.monotonic()
+        try:
+            frame = json.loads(data)
+            if not isinstance(frame, dict):
+                continue
+            t = round(float(frame.get("t", 0)), 2)
+            stats = frame.get("stats", {})
+            if not math.isfinite(t) or not isinstance(stats, dict):
+                continue
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            continue
+        current = {
+            key: stats.get(key, frame.get(key)) for key in ("ham_restarts", "w_rej", "fault", "scen")
+        }
+        event = frame.get("ev")
+        if isinstance(event, str) and event.strip():
+            messages = [event.strip()]
+        else:
+            messages = [
+                f"{key}={value}" for key, value in current.items()
+                if value is not None and key in previous and previous[key] != value
+            ]
+        with _lock:
+            if not messages and not _events:
+                messages = ["Telemetry online"]
+            entries = [{"t": t, "msg": msg} for msg in messages]
+            frame["events"] = (list(_events) + entries)[-16:]
+            try:
+                _latest_json = json.dumps(frame, allow_nan=False, separators=(",", ":"))
+            except (ValueError, RecursionError):
+                continue
+            _events.extend(entries)
+            previous = current
+            _rx_packets += 1
+            _last_rx_mono = time.monotonic()
+
+
+def _motion_command(key: str, value: object) -> str | None:
+    if key == "drop" and value in (1, "auto", "1"):
+        return "drop=1"
+    if isinstance(value, str):
+        fields = value.split(",")
+    elif isinstance(value, (list, tuple)) and all(type(v) in (int, float) for v in value):
+        fields = value
+    else:
+        return None
+    if len(fields) != (4 if key == "spawn" else 2):
+        return None
+    try:
+        numbers = [float(v) for v in fields]
+    except (ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(n) for n in numbers):
+        return None
+    return key + "=" + ",".join(f"{n:.3f}" for n in numbers)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -87,7 +151,25 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        parsed = urlparse(self.path)
+        parsed = urlsplit(self.path)
+
+        if parsed.path.startswith("/assets/"):
+            name = unquote(parsed.path[len("/assets/"):])
+            if not name or any(part in name for part in ("..", "/", "\\", "\0")):
+                self.send_error(404)
+                return
+            try:
+                path = (ASSETS_DIR / name).resolve(strict=True)
+                if path.parent != ASSETS_DIR or not path.is_file():
+                    self.send_error(404)
+                    return
+                body = path.read_bytes()
+            except (OSError, RuntimeError, ValueError):
+                self.send_error(404)
+                return
+            mime = ASSET_TYPES.get(path.suffix.lower(), "application/octet-stream")
+            self._send_bytes(200, mime, body)
+            return
 
         if parsed.path in ("/", "/index.html"):
             html = (DASH_DIR / "index.html").read_bytes()
@@ -183,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     time.sleep(0.033)
             except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
                 return
 
         if parsed.path == "/cmd":
@@ -198,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:
-        parsed = urlparse(self.path)
+        parsed = urlsplit(self.path)
         if parsed.path != "/api/cmd":
             self.send_response(404)
             self.end_headers()
@@ -219,6 +302,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         sent: list[str] = []
+        if data.get("cond") in (0, 1, 2, "0", "1", "2") and not isinstance(data["cond"], bool):
+            msg = f"cond={int(data['cond'])}"
+            _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+            sent.append(msg)
         if "scenario" in data:
             try:
                 val = int(data["scenario"])
@@ -245,6 +332,12 @@ class Handler(BaseHTTPRequestHandler):
                     sent.append(msg)
                 except (TypeError, ValueError):
                     pass
+        for key in ("drive", "spawn", "drop"):
+            if key in data:
+                msg = _motion_command(key, data[key])
+                if msg:
+                    _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+                    sent.append(msg)
         if "q" in data and isinstance(data["q"], str):
             msg = data["q"].strip()
             if msg:

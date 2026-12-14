@@ -1,0 +1,43 @@
+{
+  "generator": "tools/bake_gi.cpp",
+  "seed": 2083632429,
+  "bounces": 3,
+  "threads": 16,
+  "bake_ms": 1230.48,
+  "bay_bounds": {
+    "min": [-4.8, 0.0, -3.3], "max": [4.8, 5.0, 3.3], "size": [9.6, 5.0, 6.6]
+  },
+  "lightmap": {
+    "file": "bay_lightmap.bin",
+    "width": 256, "height": 256,
+    "channels": 4, "format": "RGBA32F",
+    "bytes": 1048576,
+    "samples_per_texel": 256,
+    "irradiance_convention": "E_over_pi_linear_hdr",
+    "alpha_channel": "hemispheric_ao",
+    "uv_mapping": "u=(x+4.8)/9.6, v=(z+3.3)/6.6",
+    "stats": {
+      "min_rgb": [0.12676844, 0.148074195, 0.171081007],
+      "max_rgb": [0.950940669, 1.14472294, 1.39897597],
+      "mean_rgb": [0.739842514, 0.820537581, 0.956380561],
+      "min_ao": 0.25, "max_ao": 1, "nan_count": 0
+    },
+    "sha256": "2d41e164016109b84a8a69d84d8647bc47489a068e0424b388f1b50eb03c9306"
+  },
+  "probes": {
+    "file": "bay_probes.bin",
+    "dims": [16, 8, 12],
+    "channels": 4, "format": "RGBA32F",
+    "layout": "((z * ny + y) * nx + x) * 4",
+    "bytes": 24576,
+    "samples_per_probe": 768,
+    "uvw_mapping": "u=(x+4.8)/9.6, v=y/5.0, w=(z+3.3)/6.6",
+    "stats": {
+      "min_rgb": [0.0494660959, 0.10529127, 0.114722908],
+      "max_rgb": [2.16949964, 2.55047607, 3.18417478],
+      "mean_rgb": [0.447642065, 0.528965213, 0.621835533],
+      "min_vis": 0.0846354142, "max_vis": 1, "nan_count": 0
+    },
+    "sha256": "9457997f53ec3c701fcfd290f59b4e83a998b551bdcded1ce8715be07cb21a39"
+  }
+}
