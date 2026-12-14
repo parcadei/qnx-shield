@@ -211,12 +211,21 @@
         font-weight: 700;
         letter-spacing: 0.07em;
       }
-      #cameras {
-        position: absolute;
+      body.single #protected,
+      body.single #raw {
         left: 50%;
-        transform: translateX(-50%);
       }
-      #cameras button {
+      body.zen > :not(#bay, #restore, dialog) {
+        display: none !important;
+      }
+      #restore {
+        position: fixed;
+        top: var(--gap);
+        right: var(--gap);
+        height: 28px;
+        font-size: 10px;
+      }
+      #selectors button {
         height: 30px;
         padding: 0 16px;
       }
@@ -637,8 +646,9 @@
           padding-inline: 6px;
           gap: 4px;
         }
-        #cameras button {
-          padding: 0 10px;
+        #selectors button {
+          padding-inline: 5px;
+          font-size: 10px;
         }
         .sep,
         #missions .micro {
@@ -715,14 +725,20 @@
           padding: 7px;
           gap: 6px;
         }
-        #cameras {
-          position: static;
-          transform: none;
+        #selectors {
           order: 3;
           width: 100%;
         }
-        #cameras button {
+        #selectors .group {
           flex: 1;
+          gap: 0;
+          padding: 2px;
+        }
+        #selectors button {
+          flex: 1;
+          font-size: clamp(8px, 2.4vw, 10px);
+          padding-inline: 2px;
+          letter-spacing: 0;
           height: 26px;
         }
         header button {
@@ -882,7 +898,7 @@
           max-height: 23vh;
         }
         .badge {
-          top: 100px;
+          top: 105px;
         }
       }
       @media (max-height: 480px) and (min-width: 520px) {
@@ -900,18 +916,8 @@
         .status {
           font-size: 8px;
         }
-        #cameras {
-          position: static;
-          transform: none;
-          order: 0;
-          width: auto;
-        }
-        #cameras button {
-          font-size: 10px;
-          padding: 0 6px;
-        }
-        #cameras svg {
-          display: none;
+        #selectors button {
+          height: 24px;
         }
         .badge {
           top: 51px;
@@ -1037,6 +1043,37 @@
           max-height: 15vh;
         }
       }
+      @media (max-width: 430px) {
+        .brand svg {
+          display: none;
+        }
+        .brand {
+          grid-template-columns: auto;
+          font-size: 12px;
+        }
+        .status {
+          font-size: 8px;
+        }
+        header button {
+          padding-inline: 4px;
+        }
+      }
+      @media (min-width: 520px) and (max-width: 760px) and (max-height: 480px) {
+        .badge {
+          top: 86px;
+        }
+        .wing {
+          top: 134px;
+        }
+      }
+      @media (max-width: 1280px) {
+        #cameras svg {
+          display: none;
+        }
+        #selectors button {
+          padding-inline: min(0.6vw, 8px);
+        }
+      }
     </style>
   </head>
   <body>
@@ -1053,16 +1090,20 @@
         >QNX-SHIELD
         <div id="live" class="status"><i></i><span>QNX OS 8.0 · WAITING</span></div>
       </div>
-      <nav id="cameras" class="group" aria-label="Camera"></nav>
+      <div id="selectors" class="row">
+        <nav id="cameras" class="group" aria-label="Camera"></nav>
+        <nav id="views" class="group" aria-label="Viewport" title="Cycle view · F"></nav>
+      </div>
       <div class="row">
-        <button id="toggleK" aria-controls="kernel" aria-pressed="true"><kbd>K</kbd>KERNEL</button
-        ><button id="toggleP" aria-controls="proofs" aria-pressed="true"><kbd>P</kbd>PROOFS</button
+        <button id="toggleK" aria-controls="kernel" aria-pressed="false"><kbd>K</kbd>KERNEL</button
+        ><button id="toggleP" aria-controls="proofs" aria-pressed="false"><kbd>P</kbd>PROOFS</button
         ><button id="sound" aria-pressed="false" aria-label="Toggle audio" title="Audio · M"></button>
       </div>
     </header>
+    <button id="restore" class="glass" hidden>Restore HUD <kbd>H</kbd></button>
     <div id="raw" class="badge"></div>
     <div id="protected" class="badge"></div>
-    <aside id="kernel" class="wing glass">
+    <aside id="kernel" class="wing glass" hidden>
       <h2>
         <span data-icon="pulse"></span>KERNEL HUD<button data-close="K" aria-label="Hide kernel HUD">−</button>
       </h2>
@@ -1086,7 +1127,7 @@
       <div class="micro">slog2 · EVENT FEED</div>
       <div id="feed" role="log"></div>
     </aside>
-    <aside id="proofs" class="wing glass">
+    <aside id="proofs" class="wing glass" hidden>
       <h2>
         <span data-icon="shield"></span>PROOF HUD<button data-close="P" aria-label="Hide proof HUD">−</button>
       </h2>
@@ -1166,7 +1207,10 @@
         dialog = $('#receipts');
       const offline = location.protocol === 'file:';
       const statusGPU = { webgl2: false, shaders: {}, gi: 'pending', frames: 0 };
-      let camera = 'ISO',
+      const views = ['SPLIT', 'SHIELD', 'UNFILTERED'];
+      let viewport = 0,
+        sides = [0, 1],
+        camera = 'ISO',
         orbit = { yaw: 0.38, pitch: 0.52, distance: 6 },
         drive = [0, 0],
         lastPacket = -Infinity,
@@ -1234,6 +1278,21 @@
         select('#cameras', cameras.indexOf(c));
         canvas.style.cursor = c === 'ORBIT' ? 'grab' : 'crosshair';
       }
+      function setViewport(index) {
+        viewport = index;
+        sides = [[0, 1], [1], [0]][index];
+        select('#views', index);
+        document.body.classList.toggle('single', sides.length === 1);
+        $('#divider').hidden = sides.length === 1;
+        $('#raw').hidden = !sides.includes(0);
+        $('#protected').hidden = !sides.includes(1);
+      }
+      function toggleZen() {
+        $('#restore').hidden = !document.body.classList.toggle('zen');
+      }
+      $('#restore').onclick = toggleZen;
+      buttons('#views', views, setViewport);
+      setViewport(0);
       function toggleWing(key) {
         const b = $('#toggle' + key),
           w = document.getElementById(b.getAttribute('aria-controls'));
@@ -3334,16 +3393,16 @@ void main(){
       }
       function resize() {
         const ratio = Math.min(devicePixelRatio, 1.5);
-        const w = max(4, Math.round((innerWidth * ratio) / 2)),
+        const w = max(4, Math.round((innerWidth * ratio) / sides.length)),
           h = max(4, Math.round(innerHeight * ratio));
-        if (targets && w === targets.main.w && h === targets.main.h) return;
+        if (targets && canvas.width === w * sides.length && w === targets.main.w && h === targets.main.h) return;
         if (targets)
           for (const a of Object.values(targets)) {
             gl.deleteFramebuffer(a.fbo);
             gl.deleteTexture(a.color);
             gl.deleteTexture(a.depth);
           }
-        canvas.width = w * 2;
+        canvas.width = w * sides.length;
         canvas.height = h;
         targets = {
           main: makeTarget(w, h, true),
@@ -3357,7 +3416,7 @@ void main(){
       }
       function target(a, x = 0) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, a?.fbo || null);
-        const w = a ? a.w : canvas.width / 2,
+        const w = a ? a.w : targets.main.w,
           h = a ? a.h : canvas.height;
         gl.viewport(x, 0, w, h);
         gl.scissor(x, 0, w, h);
@@ -3492,14 +3551,15 @@ void main(){
         const wings = [$('#kernel'), $('#proofs')].map((w) => w.getBoundingClientRect());
         wingWidths[0] = wings[0].width;
         wingWidths[1] = wings[1].width;
-        const top = max($('#raw').getBoundingClientRect().bottom, ...wings.map((w) => w.bottom));
+        const badges = all('.badge').map((b) => b.getBoundingClientRect().bottom);
+        const top = max(...badges, ...wings.map((w) => w.bottom));
         topEdge = (top + 8) / innerHeight;
-        bottomEdge = ($('#dock').getBoundingClientRect().top - 12) / innerHeight;
+        bottomEdge = (($('#dock').getBoundingClientRect().top || innerHeight) - 12) / innerHeight;
       }
       const hudObserver = new ResizeObserver(measureHUD);
       for (const el of all('.wing, .badge, #dock, body')) hudObserver.observe(el);
       function cameraFor(rig, r, side, t, dt) {
-        const aspect = canvas.width / (2 * canvas.height),
+        const aspect = targets.main.w / canvas.height,
           overview = camera === 'ISO';
         const fov = overview ? Math.tan((40 * PI) / 360) : camera === 'CHASE' ? 0.54 : 0.46;
         const lens = [fov * aspect, fov];
@@ -3538,7 +3598,7 @@ void main(){
           up = cross(right, forward);
         const eye = add(sub(center, scale(forward, dist)), scale(up, lift));
         const offset =
-          overview || !wingWidths[side] || innerWidth < 761
+          overview || sides.length === 1 || !wingWidths[side] || innerWidth < 761
             ? 0
             : clamp((wingWidths[side] + 22) / (innerWidth * 0.5) - 0.296, 0, 0.23);
         const shift = (side ? 1 : -1) * offset * dist * lens[0];
@@ -3548,7 +3608,7 @@ void main(){
         for (let k = 4; k < 8; k++) reflection[k] *= -1;
         return { eye, right, up, forward, lens, vp, reflection, yaw, mode: camera };
       }
-      function drawView(side, t, dt, pose) {
+      function drawView(side, column, t, dt, pose) {
         const r = side ? pose.shield : pose.unfiltered,
           rig = rigs[side];
         buildDynamic(rig, side, r, t, dt, pose);
@@ -3693,7 +3753,7 @@ void main(){
           blur.vec2('direction', i % 2 ? [0, spread / a.h] : [spread / a.w, 0]);
           quad();
         }
-        target(null, side * main.w);
+        target(null, column * main.w);
         composite.use();
         composite.bind('source', 0, main.color);
         composite.bind('bloom', 1, b.color);
@@ -3754,8 +3814,8 @@ void main(){
           resize();
           simulateEffects(dt);
           const pose = renderPose(now);
-          drawView(0, now * 0.001, dt, pose);
-          drawView(1, now * 0.001, dt, pose);
+          for (let column = 0; column < sides.length; column++)
+            drawView(sides[column], column, now * 0.001, dt, pose);
           if (!statusGPU.frames) statusGPU.glError = gl.getError();
           statusGPU.frames++;
           statusGPU.lastFrame = now;
@@ -3853,6 +3913,8 @@ void main(){
           held.add(k);
           updateDrive();
         } else if (k === 'k' || k === 'p') toggleWing(k.toUpperCase());
+        else if (k === 'f') setViewport((viewport + 1) % views.length);
+        else if (k === 'h') toggleZen();
         else if (['1', '2', '3'].includes(k)) setCamera(+k - 1);
         else if (k === ' ') drop();
         else if (k === 'm') toggleAudio();
@@ -3868,14 +3930,15 @@ void main(){
       window.addEventListener('pagehide', releaseKeys);
       function spawnAt(clientX, clientY) {
         const rect = canvas.getBoundingClientRect(),
-          u = ((clientX - rect.left) / rect.width) * 2,
+          u = ((clientX - rect.left) / rect.width) * sides.length,
           v = (clientY - rect.top) / rect.height;
-        const side = u >= 1 ? 1 : 0,
+        const column = u >= 1 && sides.length === 2 ? 1 : 0,
+          side = sides[column],
           view = rigs[side].camera;
         if (!view) return;
         const ray = add(
           view.forward,
-          add(scale(view.right, (2 * (u - side) - 1) * view.lens[0]), scale(view.up, (1 - 2 * v) * view.lens[1]))
+          add(scale(view.right, (2 * (u - column) - 1) * view.lens[0]), scale(view.up, (1 - 2 * v) * view.lens[1]))
         );
         if (ray[1] >= -0.001) return;
         const [x, , y] = add(view.eye, scale(ray, -view.eye[1] / ray[1]));
