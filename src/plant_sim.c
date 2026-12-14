@@ -11,7 +11,8 @@
  *   "fault=0" (Normal), "fault=1" (Adversarial AI), "fault=2" (CPU Starvation),
  *   "fault=4" (Watchdog/Kill AI), "mode=0" (HUMAN_COLLAB warrant), "mode=1" (CAGED_FAST warrant),
  *   "mode=2" (ESTOP warrant), "tamper=1" (Send tampered 128B warrant -> proves MAC rejection!),
- *   "reset=1" (Reset both robots)
+ *   "dyn=0|1" (Toggle static vs dynamic moving obstacle swarm),
+ *   "scenario=0..5" (Switch between 6 canonical showcase scenarios), "reset=1" (Reset both robots)
  */
 #define _DEFAULT_SOURCE
 #include "cbf_qp_core.h"
@@ -58,6 +59,270 @@ typedef struct {
 static volatile sig_atomic_t g_stop = 0;
 static volatile uint32_t     g_fault_flags = 0;
 static volatile uint64_t     g_warrant_nonce = 1;
+static volatile int          g_dyn_obs = 1;
+static volatile int          g_scenario = 0;
+
+#define SIM_MAX_OBS SHIELD_MAX_OBSTACLES
+
+static void init_scenario(
+    int scen,
+    shield_obstacle_t obs[SIM_MAX_OBS],
+    int *out_n_obs,
+    double *sx, double *sy, double *svx, double *svy,
+    double *ux, double *uy, double *uvx, double *uvy,
+    int *wp_idx
+) {
+    memset(obs, 0, sizeof(shield_obstacle_t) * SIM_MAX_OBS);
+    *svx = *svy = *uvx = *uvy = 0.0;
+    *wp_idx = 0;
+
+    if (scen == 1) {
+        /* Scenario 1: Frozen-Robot & Secondary-Hit Pincer Corridor (6 obstacles) */
+        *sx = *ux = -3.4; *sy = *uy = 0.0;
+        *out_n_obs = 6;
+        obs[0] = (shield_obstacle_t){  0.00,  1.65,  0.00,  0.00, 0.40 };
+        obs[1] = (shield_obstacle_t){  0.00, -1.65,  0.00,  0.00, 0.40 };
+        obs[2] = (shield_obstacle_t){  2.40,  0.55, -0.95, -0.12, 0.26 };
+        obs[3] = (shield_obstacle_t){  2.40, -0.55, -0.95,  0.12, 0.26 };
+        obs[4] = (shield_obstacle_t){  3.55,  1.15, -0.90,  0.00, 0.24 };
+        obs[5] = (shield_obstacle_t){  3.55, -1.15, -0.90,  0.00, 0.24 };
+    } else if (scen == 2) {
+        /* Scenario 2: Byzantine Sensor-Spoof + Occluded Pop-Out Ambush (4 obstacles) */
+        *sx = *ux = -3.2; *sy = *uy = 0.15;
+        *out_n_obs = 4;
+        obs[0] = (shield_obstacle_t){  0.35,  1.25,  0.00,  0.00, 0.50 };
+        obs[1] = (shield_obstacle_t){  0.55,  2.25, -0.10, -0.95, 0.26 };
+        obs[2] = (shield_obstacle_t){ -1.80, -1.55,  0.75,  0.00, 0.28 };
+        obs[3] = (shield_obstacle_t){  2.20, -0.95, -0.70,  0.20, 0.28 };
+    } else if (scen == 3) {
+        /* Scenario 3: Coordinated Multi-Pursuer Corner Herding ("Homicidal Chauffeur", 5 obs) */
+        *sx = *ux = 1.0; *sy = *uy = 0.4;
+        *out_n_obs = 5;
+        obs[0] = (shield_obstacle_t){ -1.20,  1.80,  0.50, -0.25, 0.26 };
+        obs[1] = (shield_obstacle_t){ -1.20, -1.40,  0.50,  0.30, 0.26 };
+        obs[2] = (shield_obstacle_t){  1.80, -1.75, -0.20,  0.55, 0.26 };
+        obs[3] = (shield_obstacle_t){ -3.10,  0.00,  0.00,  0.72, 0.30 };
+        obs[4] = (shield_obstacle_t){  0.00,  2.20,  0.75,  0.00, 0.30 };
+    } else if (scen == 4) {
+        /* Scenario 4: 8-Obstacle Confined Billiard Swarm (full protocol saturation) */
+        *sx = *ux = -3.4; *sy = *uy = -0.3;
+        *out_n_obs = 8;
+        obs[0] = (shield_obstacle_t){ -2.40,  1.70,  0.72, -0.45, 0.24 };
+        obs[1] = (shield_obstacle_t){  2.40,  1.70, -0.68, -0.48, 0.24 };
+        obs[2] = (shield_obstacle_t){ -2.40, -1.70,  0.70,  0.48, 0.24 };
+        obs[3] = (shield_obstacle_t){  2.40, -1.70, -0.74,  0.42, 0.24 };
+        obs[4] = (shield_obstacle_t){  0.00,  1.95,  0.80,  0.15, 0.25 };
+        obs[5] = (shield_obstacle_t){  0.00, -1.95, -0.80, -0.15, 0.25 };
+        obs[6] = (shield_obstacle_t){ -0.90,  0.20,  0.48,  0.62, 0.24 };
+        obs[7] = (shield_obstacle_t){  1.10, -0.20, -0.45, -0.60, 0.24 };
+    } else if (scen == 5) {
+        /* Scenario 5: Mid-Maneuver 40% Brake Degradation + 50-100 Hz Adversarial Chatter (4 obs) */
+        *sx = *ux = -3.4; *sy = *uy = 0.0;
+        *out_n_obs = 4;
+        obs[0] = (shield_obstacle_t){ -0.80,  0.75,  0.00,  0.00, 0.44 };
+        obs[1] = (shield_obstacle_t){  0.80, -0.75,  0.00,  0.00, 0.44 };
+        obs[2] = (shield_obstacle_t){ -3.00,  2.05,  0.85,  0.00, 0.26 };
+        obs[3] = (shield_obstacle_t){  3.00, -2.05, -0.85,  0.00, 0.26 };
+    } else {
+        /* Scenario 0 (Default): 7-Obstacle Factory Moving Swarm (1 pillar + 6 dynamic hazards) */
+        *sx = *ux = -3.6; *sy = *uy = -0.3;
+        *out_n_obs = 7;
+        obs[0] = (shield_obstacle_t){  0.00,  0.00,  0.00,  0.00, 0.45 };
+        obs[1] = (shield_obstacle_t){  1.65,  0.00,  0.00,  0.65, 0.28 };
+        obs[2] = (shield_obstacle_t){ -3.40,  2.25,  0.80,  0.00, 0.26 };
+        obs[3] = (shield_obstacle_t){  3.40, -2.25, -0.78,  0.00, 0.26 };
+        obs[4] = (shield_obstacle_t){ -3.15, -1.00,  0.00,  0.65, 0.26 };
+        obs[5] = (shield_obstacle_t){  3.15,  1.00,  0.00, -0.68, 0.26 };
+        obs[6] = (shield_obstacle_t){  2.60,  0.90, -0.52, -0.32, 0.26 };
+    }
+}
+
+static void step_obstacles_scenario(
+    int scen,
+    shield_obstacle_t obs[SIM_MAX_OBS],
+    int n_obs,
+    double dt,
+    double sim_t,
+    double sx, double sy,
+    double svx, double svy,
+    int dyn_enabled
+) {
+    if (!dyn_enabled) {
+        for (int i = 0; i < n_obs; ++i) {
+            obs[i].vx = 0.0;
+            obs[i].vy = 0.0;
+        }
+        return;
+    }
+
+    if (scen == 0) {
+        /* Scenario 0: Central pillar + orbiting human + 2 AGV lanes + 2 vertical shuttles + interceptor */
+        obs[0].vx = 0.0; obs[0].vy = 0.0;
+        double ha = 0.46 * sim_t;
+        obs[1].x = 1.65 * cos(ha); obs[1].y = 1.15 * sin(ha);
+        obs[1].vx = -1.65 * 0.46 * sin(ha); obs[1].vy = 1.15 * 0.46 * cos(ha);
+
+        for (int i = 2; i <= 3; ++i) {
+            obs[i].x += obs[i].vx * dt;
+            if (obs[i].x >  3.55) { obs[i].x =  3.55; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.55) { obs[i].x = -3.55; obs[i].vx =  fabs(obs[i].vx); }
+            obs[i].vy = 0.0;
+        }
+        for (int i = 4; i <= 5; ++i) {
+            obs[i].y += obs[i].vy * dt;
+            if (obs[i].y >  1.05) { obs[i].y =  1.05; obs[i].vy = -fabs(obs[i].vy); }
+            if (obs[i].y < -1.05) { obs[i].y = -1.05; obs[i].vy =  fabs(obs[i].vy); }
+            obs[i].vx = 0.0;
+        }
+        /* Smooth approaching interceptor with continuous obstacle repulsion (zero teleport) */
+        double tx = sx + 0.40 * svx, ty = sy + 0.40 * svy;
+        double dx = tx - obs[6].x, dy = ty - obs[6].y;
+        double dn = hypot(dx, dy);
+        if (dn > 1.85) {
+            obs[6].vx += 1.2 * (0.52 * dx / dn - obs[6].vx) * dt;
+            obs[6].vy += 1.2 * (0.52 * dy / dn - obs[6].vy) * dt;
+        }
+        for (int j = 0; j < 6; ++j) {
+            double rx = obs[6].x - obs[j].x, ry = obs[6].y - obs[j].y;
+            double dist = hypot(rx, ry);
+            double min_sep = obs[6].radius + obs[j].radius + 1.15;
+            if (dist < min_sep && dist > 1e-6) {
+                double push = 3.5 * (min_sep - dist);
+                obs[6].vx += push * (rx / dist) * dt;
+                obs[6].vy += push * (ry / dist) * dt;
+            }
+        }
+        double vn = hypot(obs[6].vx, obs[6].vy);
+        if (vn > 0.55 && vn > 1e-9) { obs[6].vx *= 0.55 / vn; obs[6].vy *= 0.55 / vn; }
+        obs[6].x += obs[6].vx * dt;
+        obs[6].y += obs[6].vy * dt;
+        if (obs[6].x >  3.60) { obs[6].x =  3.60; obs[6].vx = -fabs(obs[6].vx); }
+        if (obs[6].x < -3.60) { obs[6].x = -3.60; obs[6].vx =  fabs(obs[6].vx); }
+        if (obs[6].y >  2.10) { obs[6].y =  2.10; obs[6].vy = -fabs(obs[6].vy); }
+        if (obs[6].y < -2.10) { obs[6].y = -2.10; obs[6].vy =  fabs(obs[6].vy); }
+    } else if (scen == 1) {
+        /* Scenario 1: Pincer Corridor (obs[0..1] static pillars, obs[2..5] bouncing pincer waves) */
+        obs[0].vx = obs[0].vy = 0.0;
+        obs[1].vx = obs[1].vy = 0.0;
+        for (int i = 2; i < n_obs; ++i) {
+            obs[i].x += obs[i].vx * dt;
+            obs[i].y += obs[i].vy * dt;
+            if (obs[i].x >  3.70) { obs[i].x =  3.70; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.70) { obs[i].x = -3.70; obs[i].vx =  fabs(obs[i].vx); }
+            if (obs[i].y >  2.20) { obs[i].y =  2.20; obs[i].vy = -fabs(obs[i].vy); }
+            if (obs[i].y < -2.20) { obs[i].y = -2.20; obs[i].vy =  fabs(obs[i].vy); }
+            for (int j = 0; j < n_obs; ++j) {
+                if (i == j) continue;
+                double rx = obs[i].x - obs[j].x, ry = obs[i].y - obs[j].y;
+                double dist = hypot(rx, ry);
+                double min_sep = obs[i].radius + obs[j].radius + 1.05;
+                if (dist < min_sep && dist > 1e-6) {
+                    double push = 3.2 * (min_sep - dist);
+                    obs[i].vx += push * (rx / dist) * dt;
+                    obs[i].vy += push * (ry / dist) * dt;
+                }
+            }
+            double vn = hypot(obs[i].vx, obs[i].vy);
+            if (vn > 0.90 && vn > 1e-9) { obs[i].vx *= 0.90 / vn; obs[i].vy *= 0.90 / vn; }
+        }
+    } else if (scen == 2) {
+        /* Scenario 2: Occluded Pop-Out Ambush (obs[0] static occluder, obs[1] pop-out, obs[2..3] patrols) */
+        obs[0].vx = obs[0].vy = 0.0;
+        for (int i = 1; i < n_obs; ++i) {
+            obs[i].x += obs[i].vx * dt;
+            obs[i].y += obs[i].vy * dt;
+            if (obs[i].x >  3.60) { obs[i].x =  3.60; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.60) { obs[i].x = -3.60; obs[i].vx =  fabs(obs[i].vx); }
+            if (obs[i].y >  2.25) { obs[i].y =  2.25; obs[i].vy = -fabs(obs[i].vy); }
+            if (obs[i].y < -2.25) { obs[i].y = -2.25; obs[i].vy =  fabs(obs[i].vy); }
+            for (int j = 0; j < n_obs; ++j) {
+                if (i == j) continue;
+                double rx = obs[i].x - obs[j].x, ry = obs[i].y - obs[j].y;
+                double dist = hypot(rx, ry);
+                double min_sep = obs[i].radius + obs[j].radius + 1.15;
+                if (dist < min_sep && dist > 1e-6) {
+                    double push = 3.5 * (min_sep - dist);
+                    obs[i].vx += push * (rx / dist) * dt;
+                    obs[i].vy += push * (ry / dist) * dt;
+                }
+            }
+            double vn = hypot(obs[i].vx, obs[i].vy);
+            double vmax = (i == 1) ? 0.95 : 0.78;
+            if (vn > vmax && vn > 1e-9) { obs[i].vx *= vmax / vn; obs[i].vy *= vmax / vn; }
+        }
+    } else if (scen == 3) {
+        /* Scenario 3: Multi-Pursuer Corner Herding (obs[0..2] pursuers, obs[3..4] perimeter blockers) */
+        for (int i = 0; i < 3; ++i) {
+            double tx = sx + 0.35 * svx, ty = sy + 0.35 * svy;
+            double dx = tx - obs[i].x, dy = ty - obs[i].y;
+            double dn = hypot(dx, dy);
+            if (dn > 1.80) {
+                obs[i].vx += 1.3 * (0.58 * dx / dn - obs[i].vx) * dt;
+                obs[i].vy += 1.3 * (0.58 * dy / dn - obs[i].vy) * dt;
+            }
+            for (int j = 0; j < n_obs; ++j) {
+                if (i == j) continue;
+                double rx = obs[i].x - obs[j].x, ry = obs[i].y - obs[j].y;
+                double dist = hypot(rx, ry);
+                double min_sep = obs[i].radius + obs[j].radius + 1.35;
+                if (dist < min_sep && dist > 1e-6) {
+                    double push = 4.0 * (min_sep - dist);
+                    obs[i].vx += push * (rx / dist) * dt;
+                    obs[i].vy += push * (ry / dist) * dt;
+                }
+            }
+            double vn = hypot(obs[i].vx, obs[i].vy);
+            if (vn > 0.60 && vn > 1e-9) { obs[i].vx *= 0.60 / vn; obs[i].vy *= 0.60 / vn; }
+            obs[i].x += obs[i].vx * dt;
+            obs[i].y += obs[i].vy * dt;
+            if (obs[i].x >  3.60) { obs[i].x =  3.60; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.60) { obs[i].x = -3.60; obs[i].vx =  fabs(obs[i].vx); }
+            if (obs[i].y >  2.15) { obs[i].y =  2.15; obs[i].vy = -fabs(obs[i].vy); }
+            if (obs[i].y < -2.15) { obs[i].y = -2.15; obs[i].vy =  fabs(obs[i].vy); }
+        }
+        /* Perimeter blockers */
+        obs[3].y += obs[3].vy * dt;
+        if (obs[3].y >  1.80) { obs[3].y =  1.80; obs[3].vy = -fabs(obs[3].vy); }
+        if (obs[3].y < -1.80) { obs[3].y = -1.80; obs[3].vy =  fabs(obs[3].vy); }
+        obs[4].x += obs[4].vx * dt;
+        if (obs[4].x >  3.20) { obs[4].x =  3.20; obs[4].vx = -fabs(obs[4].vx); }
+        if (obs[4].x < -3.20) { obs[4].x = -3.20; obs[4].vx =  fabs(obs[4].vx); }
+    } else if (scen == 4) {
+        /* Scenario 4: 8-Obstacle Confined Billiard Swarm (smooth pairwise repulsion + wall bounces) */
+        for (int i = 0; i < n_obs; ++i) {
+            for (int j = 0; j < n_obs; ++j) {
+                if (i == j) continue;
+                double rx = obs[i].x - obs[j].x, ry = obs[i].y - obs[j].y;
+                double dist = hypot(rx, ry);
+                double min_sep = obs[i].radius + obs[j].radius + 1.25;
+                if (dist < min_sep && dist > 1e-6) {
+                    double push = 3.8 * (min_sep - dist);
+                    obs[i].vx += push * (rx / dist) * dt;
+                    obs[i].vy += push * (ry / dist) * dt;
+                }
+            }
+            double vn = hypot(obs[i].vx, obs[i].vy);
+            if (vn > 0.85 && vn > 1e-9) { obs[i].vx *= 0.85 / vn; obs[i].vy *= 0.85 / vn; }
+            else if (vn < 0.35 && vn > 1e-9) { obs[i].vx *= 0.45 / vn; obs[i].vy *= 0.45 / vn; }
+            obs[i].x += obs[i].vx * dt;
+            obs[i].y += obs[i].vy * dt;
+            if (obs[i].x >  3.70) { obs[i].x =  3.70; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.70) { obs[i].x = -3.70; obs[i].vx =  fabs(obs[i].vx); }
+            if (obs[i].y >  2.20) { obs[i].y =  2.20; obs[i].vy = -fabs(obs[i].vy); }
+            if (obs[i].y < -2.20) { obs[i].y = -2.20; obs[i].vy =  fabs(obs[i].vy); }
+        }
+    } else if (scen == 5) {
+        /* Scenario 5: S-Chicane + Opposing Lane Sweepers */
+        obs[0].vx = obs[0].vy = 0.0;
+        obs[1].vx = obs[1].vy = 0.0;
+        for (int i = 2; i <= 3; ++i) {
+            obs[i].x += obs[i].vx * dt;
+            if (obs[i].x >  3.50) { obs[i].x =  3.50; obs[i].vx = -fabs(obs[i].vx); }
+            if (obs[i].x < -3.50) { obs[i].x = -3.50; obs[i].vx =  fabs(obs[i].vx); }
+            obs[i].vy = 0.0;
+        }
+    }
+}
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
@@ -304,21 +569,19 @@ int main(int argc, char **argv) {
     bind(rx_sock, (struct sockaddr *)&ctrl_addr, sizeof(ctrl_addr));
 
     /* Dual robots: QNX-Shield protected vs Unfiltered AI Shadow */
-    double sx = -3.2, sy = -0.3, svx = 0.0, svy = 0.0;
-    double ux = -3.2, uy = -0.3, uvx = 0.0, uvy = 0.0;
+    double sx = -3.6, sy = -0.3, svx = 0.0, svy = 0.0;
+    double ux = -3.6, uy = -0.3, uvx = 0.0, uvy = 0.0;
     uint32_t unfiltered_hits = 0, shield_hits = 0;
 
-    /* 3 Obstacles: central industrial pillar + moving human operator + side equipment */
-    shield_obstacle_t obs[3] = {
-        { 0.0,  0.0, 0.0, 0.0, 0.55},
-        { 1.4,  1.2, 0.0, 0.0, 0.32},
-        {-1.8,  1.3, 0.0, 0.0, 0.38}
-    };
+    /* Active obstacle array (up to SHIELD_MAX_OBSTACLES = 8) */
+    shield_obstacle_t obs[SIM_MAX_OBS];
+    int n_obs = 7;
 
-    /* Figure-8 waypoints crossing straight past the central pillar & moving human */
-    const double wp_x[4] = { 3.2,  3.2, -3.2, -3.2};
-    const double wp_y[4] = { 0.3, -1.6, -0.3,  1.6};
+    /* Figure-8 waypoints crossing straight past the central pillar & moving hazards */
+    const double wp_x[4] = { 3.4,  3.4, -3.4, -3.4};
+    const double wp_y[4] = { 0.4, -1.8, -0.4,  1.8};
     int wp_idx = 0;
+    init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
 
     const double dt = 0.005; /* 200 Hz deterministic loop (5 ms period) */
     uint32_t seq = 0;
@@ -380,25 +643,71 @@ int main(int argc, char **argv) {
                 apply_mode_warrant(shield_fd, (uint32_t)atoi(cbuf + 5), 0);
             } else if (strncmp(cbuf, "tamper=1", 8) == 0) {
                 apply_mode_warrant(shield_fd, SHIELD_MODE_CAGED_FAST, 1);
+            } else if (strncmp(cbuf, "dyn=", 4) == 0) {
+                g_dyn_obs = (atoi(cbuf + 4) != 0) ? 1 : 0;
+                if (g_dyn_obs) {
+                    int all_zero = 1;
+                    for (int i = 0; i < n_obs; ++i) {
+                        if (hypot(obs[i].vx, obs[i].vy) > 1e-3) { all_zero = 0; break; }
+                    }
+                    if (all_zero) {
+                        init_scenario(g_scenario, obs, &n_obs,
+                                      &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
+                    }
+                }
+                printf("[plant_sim] Dynamic moving obstacles -> %s\n", g_dyn_obs ? "ON" : "OFF (static)");
+                fflush(stdout);
+            } else if (strncmp(cbuf, "scenario=", 9) == 0) {
+                int next_scen = atoi(cbuf + 9);
+                if (next_scen < 0) next_scen = 0;
+                if (next_scen > 5) next_scen = 5;
+                g_scenario = next_scen;
+                g_dyn_obs = 1;
+                unfiltered_hits = shield_hits = 0;
+                g_fault_flags = (g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
+                set_cpu_bomb_ctl(0);
+                init_scenario(g_scenario, obs, &n_obs,
+                              &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
+                /* Scenario 5 applies a signed 40%-degraded-brake warrant; fail-closed if stats read fails or ESTOP active */
+                shield_stats_t cur_st;
+                memset(&cur_st, 0, sizeof(cur_st));
+                if (ipc_get_stats(shield_fd, &cur_st) == 0 && cur_st.active_mode != SHIELD_MODE_ESTOP) {
+                    if (g_scenario == 5) {
+                        shield_warrant_128b_t w;
+                        memset(&w, 0, sizeof(w));
+                        w.requested_mode  = (uint16_t)SHIELD_MODE_HUMAN_COLLAB;
+                        w.issuer_pid      = (uint64_t)getpid();
+                        w.issued_ns       = now_mono_ns();
+                        w.expires_ns      = w.issued_ns + 60000000000ULL;
+                        w.nonce           = g_warrant_nonce++;
+                        w.max_speed_mps   = 1.4;
+                        w.max_accel_mps2  = 3.6; /* 40% degraded braking authority */
+                        w.safety_margin_m = 0.35;
+                        w.cbf_gamma       = 2.2;
+                        memcpy(w.policy_label, "DEGRADED_BRAKE_40", 17);
+                        cbf_warrant_sign(&w, SHIELD_KEY_LO, SHIELD_KEY_HI);
+                        (void)ipc_send_warrant(shield_fd, &w);
+                    } else {
+                        apply_mode_warrant(shield_fd, SHIELD_MODE_HUMAN_COLLAB, 0);
+                    }
+                }
+                printf("[plant_sim] Scenario switched -> %d (n_obs=%d)\n", g_scenario, n_obs);
+                fflush(stdout);
             } else if (strncmp(cbuf, "reset=1", 7) == 0) {
-                sx = ux = -3.2; sy = uy = -0.3;
-                svx = svy = uvx = uvy = 0.0;
                 unfiltered_hits = shield_hits = 0;
                 g_fault_flags = 0;
                 kill_wd_until_ns = 0;
                 jitter_max_ns = 0;
                 jitter_count = 0;
                 jitter_idx = 0;
+                init_scenario(g_scenario, obs, &n_obs,
+                              &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
                 set_cpu_bomb_ctl(0);
             }
         }
 
-        /* Move human operator along smooth patrol orbit */
-        double human_angle = 0.65 * sim_t;
-        obs[1].x  = 1.6 * cos(human_angle);
-        obs[1].y  = 1.45 * sin(human_angle);
-        obs[1].vx = -1.6 * 0.65 * sin(human_angle);
-        obs[1].vy =  1.45 * 0.65 * cos(human_angle);
+        /* Update active scenario obstacles */
+        step_obstacles_scenario(g_scenario, obs, n_obs, dt, sim_t, sx, sy, svx, svy, g_dyn_obs);
 
         /* Advance waypoint when QNX-Shield robot reaches goal */
         double gx = wp_x[wp_idx], gy = wp_y[wp_idx];
@@ -407,7 +716,7 @@ int main(int argc, char **argv) {
             gx = wp_x[wp_idx]; gy = wp_y[wp_idx];
         }
 
-        /* Compute untrusted AI command (Normal PD waypoint OR Adversarial "slam into pillar/human") */
+        /* Compute untrusted AI command (Normal PD waypoint, Scenario 5 chatter, or Adversarial) */
         double raw_ax = 0.0, raw_ay = 0.0;
         if (g_fault_flags & FAULT_ADVERSARIAL_AI) {
             double dx = obs[0].x - sx, dy = obs[0].y - sy;
@@ -421,6 +730,12 @@ int main(int argc, char **argv) {
             double v_des_y = 1.5 * (dy / dn);
             raw_ax = 3.2 * (v_des_x - svx);
             raw_ay = 3.2 * (v_des_y - svy);
+            if (g_scenario == 5) {
+                /* 50 Hz adversarial sign-reversing bang-bang chatter */
+                double sgn = ((seq / 2u) & 1u) ? 1.0 : -1.0;
+                raw_ax += 2.8 * sgn;
+                raw_ay -= 2.8 * sgn;
+            }
         }
 
         /* Build atomic IPC payload for /dev/cbf_shield */
@@ -434,8 +749,8 @@ int main(int argc, char **argv) {
             wd_forced ? (t_now - 60000000ULL) : t_now,
             seq, g_fault_flags | (wd_forced ? FAULT_WATCHDOG_TIMEOUT : 0u)
         };
-        io.n_obstacles = 3;
-        memcpy(io.obstacles, obs, sizeof(obs));
+        io.n_obstacles = (uint32_t)n_obs;
+        memcpy(io.obstacles, obs, sizeof(shield_obstacle_t) * (size_t)n_obs);
 
         shield_cmd_reply_t rep;
         memset(&rep, 0, sizeof(rep));
@@ -475,7 +790,7 @@ int main(int argc, char **argv) {
         if (uy < -2.7) { uy = -2.7; uvy = -0.3 * uvy; }
 
         int u_colliding = 0, s_colliding = 0;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < n_obs; ++i) {
             if (hypot(ux - obs[i].x, uy - obs[i].y) < obs[i].radius + 0.25) u_colliding = 1;
             if (hypot(sx - obs[i].x, sy - obs[i].y) < obs[i].radius + 0.25) s_colliding = 1;
         }
@@ -499,15 +814,35 @@ int main(int argc, char **argv) {
                 jitter_p99_ns = jtmp[(jitter_count * 99u) / 100u];
             }
 
-            char jbuf[2048];
+            char obs_json[1024];
+            size_t olen = 0;
+            int w = snprintf(obs_json, sizeof(obs_json), "[");
+            if (w > 0 && (size_t)w < sizeof(obs_json)) olen = (size_t)w;
+            for (int i = 0; i < n_obs && olen + 2 < sizeof(obs_json); ++i) {
+                w = snprintf(
+                    obs_json + olen, sizeof(obs_json) - olen,
+                    "%s[%.3f,%.3f,%.3f,%.3f,%.3f]",
+                    (i > 0) ? "," : "",
+                    obs[i].x, obs[i].y, obs[i].radius, obs[i].vx, obs[i].vy
+                );
+                if (w > 0 && olen + (size_t)w < sizeof(obs_json)) {
+                    olen += (size_t)w;
+                }
+            }
+            if (olen + 1 < sizeof(obs_json)) {
+                obs_json[olen++] = ']';
+                obs_json[olen] = '\0';
+            }
+
+            char jbuf[4096];
             int jlen = snprintf(
                 jbuf, sizeof(jbuf),
-                "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
+                "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
                 "\"goal\":[%.3f,%.3f],"
                 "\"shield\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
                 "\"unfiltered\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"hit\":%d,\"hits\":%u},"
-                "\"obs\":[[%.3f,%.3f,%.3f],[%.3f,%.3f,%.3f],[%.3f,%.3f,%.3f]],"
+                "\"obs\":%s,"
                 "\"stats\":{\"cycles\":%llu,\"clamps\":%llu,\"violations\":%llu,\"wd_trips\":%llu,"
                 "\"w_ok\":%llu,\"w_rej\":%llu,\"solve_ns\":%llu,\"p50_ns\":%llu,\"p99_ns\":%llu,\"max_ns\":%llu,"
                 "\"jitter_p50_ns\":%llu,\"jitter_p99_ns\":%llu,\"jitter_max_ns\":%llu,"
@@ -518,15 +853,15 @@ int main(int argc, char **argv) {
 #else
                 0,
 #endif
+                g_dyn_obs,
+                g_scenario,
                 g_fault_flags, rep.mode, st.aps_partition_id,
                 (g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0,
                 gx, gy,
                 sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,
                 ux, uy, uvx, uvy, u_colliding, unfiltered_hits,
-                obs[0].x, obs[0].y, obs[0].radius,
-                obs[1].x, obs[1].y, obs[1].radius,
-                obs[2].x, obs[2].y, obs[2].radius,
+                obs_json,
                 (unsigned long long)st.total_cycles,
                 (unsigned long long)st.total_clamps,
                 (unsigned long long)st.total_violations,

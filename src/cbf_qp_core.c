@@ -32,6 +32,8 @@
 
 #define MAX_CONSTRAINTS 32
 #define DYKSTRA_SWEEPS  16
+#define LOOKAHEAD_STEPS 12
+#define LOOKAHEAD_DT    0.05
 #define EPS_NORM        1e-9
 
 typedef struct {
@@ -260,6 +262,100 @@ static void solve_cbf_qp_dykstra(
     *out_y = uy;
 }
 
+/*
+ * Receding-horizon multi-object lookahead rollout (12 steps x 0.05 s = 0.60 s).
+ * Forward-simulates the robot (under candidate acceleration for 0.30 s then coasting,
+ * speed-clamped to max_speed_mps) and all moving obstacles with arena wall bounces.
+ * Returns the minimum physical clearance (meters) across all obstacles and arena walls.
+ * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(12 * n_obs)).
+ */
+static double rollout_min_clearance(
+    const cbf_shield_ctx_t *ctx,
+    double px, double py,
+    double vx, double vy,
+    double ux, double uy,
+    const shield_obstacle_t *obs,
+    uint32_t n_obs,
+    uint32_t *out_threat_idx,
+    double *out_obs_clear
+) {
+    double ox[SHIELD_MAX_OBSTACLES];
+    double oy[SHIELD_MAX_OBSTACLES];
+    double ovx[SHIELD_MAX_OBSTACLES];
+    double ovy[SHIELD_MAX_OBSTACLES];
+    double orad[SHIELD_MAX_OBSTACLES];
+
+    for (uint32_t i = 0; i < n_obs; ++i) {
+        ox[i]   = obs[i].x;
+        oy[i]   = obs[i].y;
+        ovx[i]  = obs[i].vx;
+        ovy[i]  = obs[i].vy;
+        orad[i] = obs[i].radius;
+    }
+
+    double rx = px;
+    double ry = py;
+    double rvx = vx;
+    double rvy = vy;
+    double min_clear = 1e9;
+    uint32_t worst_obs = 0u;
+    double worst_obs_clear = 1e9;
+    const double dt = LOOKAHEAD_DT;
+    const double vmax = ctx->max_speed_mps;
+
+    for (int step = 0; step < LOOKAHEAD_STEPS; ++step) {
+        if (step < 6) {
+            rvx += ux * dt;
+            rvy += uy * dt;
+        }
+        double vn = hypot(rvx, rvy);
+        if (vn > vmax && vn > EPS_NORM) {
+            double s = vmax / vn;
+            rvx *= s;
+            rvy *= s;
+        }
+        rx += rvx * dt;
+        ry += rvy * dt;
+
+        double wx = (ctx->arena_half_w - ctx->robot_radius) - fabs(rx);
+        double wy = (ctx->arena_half_h - ctx->robot_radius) - fabs(ry);
+        double wc = (wx < wy) ? wx : wy;
+        if (wc < min_clear) min_clear = wc;
+
+        for (uint32_t i = 0; i < n_obs; ++i) {
+            ox[i] += ovx[i] * dt;
+            oy[i] += ovy[i] * dt;
+            double lim_x = ctx->arena_half_w - orad[i];
+            double lim_y = ctx->arena_half_h - orad[i];
+            if (ox[i] > lim_x) {
+                ox[i] = 2.0 * lim_x - ox[i];
+                ovx[i] = -ovx[i];
+            } else if (ox[i] < -lim_x) {
+                ox[i] = -2.0 * lim_x - ox[i];
+                ovx[i] = -ovx[i];
+            }
+            if (oy[i] > lim_y) {
+                oy[i] = 2.0 * lim_y - oy[i];
+                ovy[i] = -ovy[i];
+            } else if (oy[i] < -lim_y) {
+                oy[i] = -2.0 * lim_y - oy[i];
+                ovy[i] = -ovy[i];
+            }
+
+            double oc = hypot(rx - ox[i], ry - oy[i]) - (orad[i] + ctx->robot_radius);
+            if (oc < min_clear) min_clear = oc;
+            if (oc < worst_obs_clear) {
+                worst_obs_clear = oc;
+                worst_obs = i;
+            }
+        }
+    }
+
+    if (out_threat_idx) *out_threat_idx = worst_obs;
+    if (out_obs_clear) *out_obs_clear = worst_obs_clear;
+    return min_clear;
+}
+
 void cbf_shield_filter(
     cbf_shield_ctx_t *ctx,
     const shield_filter_io_t *io,
@@ -328,12 +424,16 @@ void cbf_shield_filter(
     uint32_t n_obs = io->n_obstacles;
     if (n_obs > SHIELD_MAX_OBSTACLES) n_obs = SHIELD_MAX_OBSTACLES;
     int bad_obstacle = 0;
+    int has_moving_obs = 0;
     for (uint32_t i = 0; i < n_obs; ++i) {
         const shield_obstacle_t *ob = &io->obstacles[i];
         if (!isfinite(ob->x) || !isfinite(ob->y) || !isfinite(ob->vx) ||
             !isfinite(ob->vy) || !isfinite(ob->radius) || ob->radius < 0.0) {
             bad_obstacle = 1;
             break;
+        }
+        if ((ob->vx * ob->vx + ob->vy * ob->vy) > 1e-6) {
+            has_moving_obs = 1;
         }
     }
     if (bad_obstacle && !watchdog_tripped) {
@@ -370,8 +470,10 @@ void cbf_shield_filter(
     };
     const double wall_nx[4] = {-1.0, +1.0,  0.0,  0.0};
     const double wall_ny[4] = { 0.0,  0.0, -1.0, +1.0};
+    int n_confining_walls = 0;
     for (int w = 0; w < 4 && m < MAX_CONSTRAINTS; ++w) {
         double d = wall_d[w];
+        if (d < 0.65) n_confining_walls++;
         if (d < min_h) min_h = d;
         if (wall_phys[w] < min_phys_clear) min_phys_clear = wall_phys[w];
         double v_n = vx * wall_nx[w] + vy * wall_ny[w]; /* >0 moving away from wall */
@@ -387,6 +489,7 @@ void cbf_shield_filter(
     }
 
     /* 2. Obstacle HOCBF + Directional-KE constraints (up to SHIELD_MAX_OBSTACLES) */
+    int n_closing = 0;
     if (!bad_obstacle) {
         for (uint32_t i = 0; i < n_obs && m < MAX_CONSTRAINTS; ++i) {
             const shield_obstacle_t *ob = &io->obstacles[i];
@@ -405,6 +508,7 @@ void cbf_shield_filter(
             double ny = (dist > EPS_NORM) ? (ry / dist) : 0.0;
             double v_n = rvx * nx + rvy * ny; /* >0 moving away */
             double v_toward = (v_n < 0.0) ? -v_n : 0.0;
+            if (v_toward > 0.15 && d < 1.4) n_closing++;
             double v_tang_sq = fmax(0.0, (rvx * rvx + rvy * rvy) - v_n * v_n);
             double centrip = (dist > 0.05) ? (v_tang_sq / dist) : 0.0;
 
@@ -432,27 +536,232 @@ void cbf_shield_filter(
 
     double u_safe_x = u_des_x;
     double u_safe_y = u_des_y;
-    solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, ctx->max_accel_mps2, &u_safe_x, &u_safe_y);
-
-    /* Infeasibility Fail-Closed Guard: check residual halfspace violation */
     int infeasible_brake = 0;
-    double max_viol = 0.0;
-    for (int i = 0; i < m; ++i) {
-        double viol = hs[i].rhs - (hs[i].ax * u_safe_x + hs[i].ay * u_safe_y);
-        if (viol > max_viol) max_viol = viol;
-    }
-    if (max_viol > 1e-3 || !isfinite(u_safe_x) || !isfinite(u_safe_y)) {
-        infeasible_brake = 1;
-        if (v_sq > EPS_NORM) {
-            double bx = -6.0 * vx;
-            double by = -6.0 * vy;
-            project_ball(&bx, &by, ctx->max_accel_mps2);
-            u_safe_x = bx;
-            u_safe_y = by;
-        } else if (!isfinite(u_safe_x) || !isfinite(u_safe_y)) {
-            u_safe_x = 0.0;
-            u_safe_y = 0.0;
+
+    if (ctx->mode == SHIELD_MODE_ESTOP) {
+        /* ESTOP is strictly authoritative: zero-energy braking, never accelerates from rest */
+        u_safe_x = u_des_x;
+        u_safe_y = u_des_y;
+    } else {
+        solve_cbf_qp_dykstra(u_des_x, u_des_y, hs, m, ctx->max_accel_mps2, &u_safe_x, &u_safe_y);
+
+        /* Infeasibility Fail-Closed Guard: check residual halfspace violation */
+        double max_viol = 0.0;
+        int worst_i = 0;
+        for (int i = 0; i < m; ++i) {
+            double viol = hs[i].rhs - (hs[i].ax * u_safe_x + hs[i].ay * u_safe_y);
+            if (viol > max_viol) {
+                max_viol = viol;
+                worst_i = i;
+            }
         }
+        /*
+         * Exact 2D vertex polish: if 16 Dykstra sweeps left residual > 1e-3 on obtuse
+         * active halfspaces, solve exact 2x2 pairwise intersections and circle-line
+         * intersections with ||u|| <= a_max (bounded O(m^2), zero globals).
+         */
+        if (max_viol > 1e-3 && m > 1 && (n_obs >= 2u || has_moving_obs)) {
+            double best_vx = u_safe_x;
+            double best_vy = u_safe_y;
+            double best_d2 = 1e30;
+            int found_exact = 0;
+            const double am = ctx->max_accel_mps2;
+            const double am2 = am * am;
+
+            for (int j = 0; j < m; ++j) {
+                if (j == worst_i) continue;
+                double det = hs[worst_i].ax * hs[j].ay - hs[worst_i].ay * hs[j].ax;
+                if (fabs(det) <= 1e-9) continue;
+                double vx_c = (hs[worst_i].rhs * hs[j].ay - hs[worst_i].ay * hs[j].rhs) / det;
+                double vy_c = (hs[worst_i].ax * hs[j].rhs - hs[worst_i].rhs * hs[j].ax) / det;
+                if (!isfinite(vx_c) || !isfinite(vy_c)) continue;
+                if (vx_c * vx_c + vy_c * vy_c > am2 + 1e-6) continue;
+                double vc = 0.0;
+                for (int k = 0; k < m; ++k) {
+                    double v = hs[k].rhs - (hs[k].ax * vx_c + hs[k].ay * vy_c);
+                    if (v > vc) vc = v;
+                }
+                if (vc <= 1e-3) {
+                    double d2 = (vx_c - u_des_x) * (vx_c - u_des_x) +
+                                (vy_c - u_des_y) * (vy_c - u_des_y);
+                    if (!found_exact || d2 < best_d2) {
+                        found_exact = 1;
+                        best_d2 = d2;
+                        best_vx = vx_c;
+                        best_vy = vy_c;
+                    }
+                }
+            }
+
+            double a2 = hs[worst_i].ax * hs[worst_i].ax + hs[worst_i].ay * hs[worst_i].ay;
+            if (a2 > EPS_NORM) {
+                double an = sqrt(a2);
+                double d0 = hs[worst_i].rhs / an;
+                if (fabs(d0) <= am) {
+                    double h_ch = sqrt(fmax(0.0, am2 - d0 * d0));
+                    double nx0 = hs[worst_i].ax / an;
+                    double ny0 = hs[worst_i].ay / an;
+                    for (int sgn = -1; sgn <= 1; sgn += 2) {
+                        double vx_c = d0 * nx0 + (double)sgn * h_ch * (-ny0);
+                        double vy_c = d0 * ny0 + (double)sgn * h_ch * ( nx0);
+                        if (!isfinite(vx_c) || !isfinite(vy_c)) continue;
+                        double vc = 0.0;
+                        for (int k = 0; k < m; ++k) {
+                            double v = hs[k].rhs - (hs[k].ax * vx_c + hs[k].ay * vy_c);
+                            if (v > vc) vc = v;
+                        }
+                        if (vc <= 1e-3) {
+                            double d2 = (vx_c - u_des_x) * (vx_c - u_des_x) +
+                                        (vy_c - u_des_y) * (vy_c - u_des_y);
+                            if (!found_exact || d2 < best_d2) {
+                                found_exact = 1;
+                                best_d2 = d2;
+                                best_vx = vx_c;
+                                best_vy = vy_c;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (found_exact) {
+                project_ball(&best_vx, &best_vy, am);
+                u_safe_x = best_vx;
+                u_safe_y = best_vy;
+                max_viol = 0.0;
+                for (int k = 0; k < m; ++k) {
+                    double v = hs[k].rhs - (hs[k].ax * u_safe_x + hs[k].ay * u_safe_y);
+                    if (v > max_viol) max_viol = v;
+                }
+            }
+        }
+        if (max_viol > 1e-3 || !isfinite(u_safe_x) || !isfinite(u_safe_y)) {
+            infeasible_brake = 1;
+            double v_norm = hypot(vx, vy);
+            if (v_norm > 1e-4) {
+                /* Overflow-safe deadbeat fail-closed brake (no -200*1e306 -> Inf*0 NaN) */
+                double bx = 0.0, by = 0.0;
+                if (isfinite(v_norm)) {
+                    double brake_mag = (v_norm > (ctx->max_accel_mps2 / 200.0))
+                                       ? ctx->max_accel_mps2
+                                       : (200.0 * v_norm);
+                    bx = -(vx / v_norm) * brake_mag;
+                    by = -(vy / v_norm) * brake_mag;
+                } else {
+                    double svx_s = vx * 1e-154;
+                    double svy_s = vy * 1e-154;
+                    double vn_s = hypot(svx_s, svy_s);
+                    if (isfinite(vn_s) && vn_s > EPS_NORM) {
+                        bx = -(svx_s / vn_s) * ctx->max_accel_mps2;
+                        by = -(svy_s / vn_s) * ctx->max_accel_mps2;
+                    }
+                }
+                u_safe_x = isfinite(bx) ? bx : 0.0;
+                u_safe_y = isfinite(by) ? by : 0.0;
+            } else {
+                /* Near-zero velocity & infeasible QP: strict fail-closed zero output */
+                u_safe_x = 0.0;
+                u_safe_y = 0.0;
+            }
+        }
+    }
+
+    /*
+     * 4. Receding-Horizon Multi-Object Lookahead Rollout (0.60 s = 12 x 0.05 s):
+     *    Prevents myopic 1-step dodges from stepping into a secondary moving obstacle
+     *    or pincer trap. Strictly gated on !infeasible_brake so every candidate is
+     *    projected through the 1-step HOCBF-QP and verified feasible (<= 1e-3).
+     */
+    if (!infeasible_brake && !bad_obstacle && !watchdog_tripped &&
+        ctx->mode != SHIELD_MODE_ESTOP && n_obs > 0u &&
+        (n_obs >= 2u || has_moving_obs)) {
+        uint32_t threat_idx = 0u;
+        double base_obs_clear = 1e9;
+        double base_clear = rollout_min_clearance(
+            ctx, px, py, vx, vy, u_safe_x, u_safe_y, io->obstacles, n_obs,
+            &threat_idx, &base_obs_clear
+        );
+        double obs_thresh = (n_closing >= 2 || (n_closing >= 1 && n_confining_walls >= 1))
+                            ? (ctx->safety_margin_m + 0.45)
+                            : (ctx->safety_margin_m + 0.25);
+        if (base_obs_clear < obs_thresh || base_clear < ctx->safety_margin_m) {
+            const shield_obstacle_t *th = &io->obstacles[threat_idx];
+            double drx = px - th->x;
+            double dry = py - th->y;
+            double drn = hypot(drx, dry);
+            double tx = (drn > EPS_NORM) ? (drx / drn) : 1.0;
+            double ty = (drn > EPS_NORM) ? (dry / drn) : 0.0;
+            const double am = ctx->max_accel_mps2;
+            const double diag = 0.7071067811865475 * am;
+
+            double brake_x = -6.0 * vx;
+            double brake_y = -6.0 * vy;
+            project_ball(&brake_x, &brake_y, am);
+
+            /* 9-candidate evasion fan: [0]=u_cbf, [1..2]=tangent L/R, [3..4]=away+tangent,
+             * [5]=pure away, [6..7]=reverse diagonals, [8]=full brake */
+            const double cand_x[9] = {
+                u_safe_x,
+                -ty * am,
+                 ty * am,
+                (tx - ty) * diag,
+                (tx + ty) * diag,
+                 tx * am,
+                (-tx - ty) * diag,
+                (-tx + ty) * diag,
+                brake_x
+            };
+            const double cand_y[9] = {
+                u_safe_y,
+                 tx * am,
+                -tx * am,
+                (ty + tx) * diag,
+                (ty - tx) * diag,
+                 ty * am,
+                (-ty + tx) * diag,
+                (-ty - tx) * diag,
+                brake_y
+            };
+
+            double best_x = u_safe_x;
+            double best_y = u_safe_y;
+            double best_clear = base_clear;
+            double best_score = base_clear - 1e-3 * hypot(u_safe_x - u_des_x, u_safe_y - u_des_y);
+
+            for (int k = 1; k < 9; ++k) {
+                double cx = cand_x[k];
+                double cy = cand_y[k];
+                solve_cbf_qp_dykstra(cx, cy, hs, m, am, &cx, &cy);
+                if (!isfinite(cx) || !isfinite(cy)) continue;
+                double c_viol = 0.0;
+                for (int j = 0; j < m; ++j) {
+                    double v = hs[j].rhs - (hs[j].ax * cx + hs[j].ay * cy);
+                    if (v > c_viol) c_viol = v;
+                }
+                if (c_viol > 1e-3) continue;
+
+                double c_clear = rollout_min_clearance(
+                    ctx, px, py, vx, vy, cx, cy, io->obstacles, n_obs, NULL, NULL
+                );
+                double c_score = c_clear - 1e-3 * hypot(cx - u_des_x, cy - u_des_y);
+                if (c_score > best_score && c_clear > base_clear + 0.02) {
+                    best_score = c_score;
+                    best_clear = c_clear;
+                    best_x = cx;
+                    best_y = cy;
+                }
+            }
+            (void)best_clear;
+            u_safe_x = best_x;
+            u_safe_y = best_y;
+        }
+    }
+
+    /* Final unconditional finiteness guard */
+    if (!isfinite(u_safe_x) || !isfinite(u_safe_y)) {
+        u_safe_x = 0.0;
+        u_safe_y = 0.0;
+        infeasible_brake = 1;
     }
 
     double diff_norm = (isfinite(reply->ax_raw) && isfinite(reply->ay_raw))

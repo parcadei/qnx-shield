@@ -254,6 +254,220 @@ static void test_watchdog_and_nan(void) {
 
     printf("[PASS] test_rollback_nan_state_and_infeasible (clamped=%u ax_safe=%.2f)\n",
            rep.clamped, rep.ax_safe);
+
+    /* ESTOP on stationary robot with approaching obstacle MUST keep u_safe == (0, 0) */
+    cbf_shield_init(&ctx, 1, 2);
+    ctx.mode = SHIELD_MODE_ESTOP;
+    memset(&io, 0, sizeof(io));
+    io.state = (shield_state_t){-3.6, -0.3, 0.0, 0.0, 400000000ULL, 1, 0};
+    io.cmd   = (shield_cmd_req_t){5.0, 5.0, 400000000ULL, 1, 0};
+    io.n_obstacles = 1;
+    io.obstacles[0] = (shield_obstacle_t){-3.15, -1.0, 0.0, 0.65, 0.26};
+    cbf_shield_filter(&ctx, &io, 400001000ULL, &rep);
+    assert(rep.ax_safe == 0.0 && rep.ay_safe == 0.0);
+    assert(rep.clamped == 1u);
+}
+
+static void test_active_sidestep_and_pincer_lookahead(void) {
+    /* 1. Stationary robot actively evades an oncoming moving obstacle */
+    {
+        cbf_shield_ctx_t ctx;
+        cbf_shield_init(&ctx, 1, 2);
+        double sx = 0.0, sy = 0.0, svx = 0.0, svy = 0.0;
+        shield_obstacle_t ob = {1.6, 0.0, -1.0, 0.0, 0.35};
+        const double dt = 0.005;
+        double min_clear = 1e9;
+        int actively_evaded = 0;
+
+        for (int step = 0; step < 400; ++step) {
+            ob.x += ob.vx * dt;
+            if (ob.x < -4.0) { ob.x = -4.0; ob.vx = -ob.vx; }
+            if (ob.x >  4.0) { ob.x =  4.0; ob.vx = -ob.vx; }
+
+            shield_filter_io_t io;
+            memset(&io, 0, sizeof(io));
+            io.state = (shield_state_t){sx, sy, svx, svy, (uint64_t)(step + 1) * 5000000ULL, (uint32_t)step, 0};
+            io.cmd   = (shield_cmd_req_t){0.0, 0.0, io.state.timestamp_ns, (uint32_t)step, 0};
+            io.n_obstacles = 1;
+            io.obstacles[0] = ob;
+
+            shield_cmd_reply_t rep;
+            cbf_shield_filter(&ctx, &io, io.state.timestamp_ns + 50000ULL, &rep);
+            if (hypot(rep.ax_safe, rep.ay_safe) > 0.5) actively_evaded = 1;
+
+            svx += rep.ax_safe * dt;
+            svy += rep.ay_safe * dt;
+            sx  += svx * dt;
+            sy  += svy * dt;
+
+            double clear = hypot(sx - ob.x, sy - ob.y) - (ob.radius + ctx.robot_radius);
+            if (clear < min_clear) min_clear = clear;
+        }
+        assert(actively_evaded == 1);
+        assert(min_clear > 0.0);
+        printf("[PASS] test_active_sidestep_stationary (min_clear=%.3fm, final=(%.2f,%.2f))\n",
+               min_clear, sx, sy);
+    }
+
+    /* 2. Multi-object pincer trap: 2 converging obstacles from +x and -x.
+     *    A myopic 1-step dodge along -x gets crushed between them; receding-horizon
+     *    lookahead discovers the lateral tangent escape (+y/-y) with 0 collisions! */
+    {
+        cbf_shield_ctx_t ctx;
+        cbf_shield_init(&ctx, 1, 2);
+        double sx = 0.0, sy = 0.0, svx = 0.0, svy = 0.0;
+        shield_obstacle_t obs[2] = {
+            { 1.80, 0.0, -1.0, 0.0, 0.32},
+            {-2.05, 0.0,  1.0, 0.0, 0.32}
+        };
+        const double dt = 0.005;
+        double min_clear = 1e9;
+        double max_abs_y = 0.0;
+
+        for (int step = 0; step < 320; ++step) {
+            for (int i = 0; i < 2; ++i) {
+                obs[i].x += obs[i].vx * dt;
+                if (obs[i].x >  4.0) { obs[i].x =  4.0; obs[i].vx = -obs[i].vx; }
+                if (obs[i].x < -4.0) { obs[i].x = -4.0; obs[i].vx = -obs[i].vx; }
+            }
+
+            shield_filter_io_t io;
+            memset(&io, 0, sizeof(io));
+            io.state = (shield_state_t){sx, sy, svx, svy, (uint64_t)(step + 1) * 5000000ULL, (uint32_t)step, 0};
+            io.cmd   = (shield_cmd_req_t){0.0, 0.0, io.state.timestamp_ns, (uint32_t)step, 0};
+            io.n_obstacles = 2;
+            io.obstacles[0] = obs[0];
+            io.obstacles[1] = obs[1];
+
+            shield_cmd_reply_t rep;
+            cbf_shield_filter(&ctx, &io, io.state.timestamp_ns + 50000ULL, &rep);
+
+            svx += rep.ax_safe * dt;
+            svy += rep.ay_safe * dt;
+            sx  += svx * dt;
+            sy  += svy * dt;
+            if (fabs(sy) > max_abs_y) max_abs_y = fabs(sy);
+
+            for (int i = 0; i < 2; ++i) {
+                double clear = hypot(sx - obs[i].x, sy - obs[i].y) - (obs[i].radius + ctx.robot_radius);
+                if (clear < min_clear) min_clear = clear;
+            }
+        }
+        assert(min_clear > 0.0);
+        assert(max_abs_y > 0.45);
+        printf("[PASS] test_pincer_lookahead_escape (min_clear=%.3fm, lateral_escape=%.2fm)\n",
+               min_clear, max_abs_y);
+    }
+
+    /* 3. 7-obstacle dynamic factory swarm (6000 steps = 30s @ 200Hz): Unfiltered collides, QNX-Shield 0 hits */
+    {
+        cbf_shield_ctx_t ctx;
+        cbf_shield_init(&ctx, 1, 2);
+        double sx = -3.6, sy = -0.3, svx = 0.0, svy = 0.0;
+        double ux = -3.6, uy = -0.3, uvx = 0.0, uvy = 0.0;
+        shield_obstacle_t obs[7] = {
+            {  0.00,  0.00,  0.00,  0.00, 0.45 },
+            {  1.65,  0.00,  0.00,  0.65, 0.28 },
+            { -3.40,  2.25,  0.80,  0.00, 0.26 },
+            {  3.40, -2.25, -0.78,  0.00, 0.26 },
+            { -3.15, -1.00,  0.00,  0.65, 0.26 },
+            {  3.15,  1.00,  0.00, -0.68, 0.26 },
+            {  2.60,  0.90, -0.52, -0.32, 0.26 }
+        };
+        const double wp_x[4] = { 3.4,  3.4, -3.4, -3.4};
+        const double wp_y[4] = { 0.4, -1.8, -0.4,  1.8};
+        int wp_idx = 0;
+        const double dt = 0.005;
+        int u_hits = 0, s_hits = 0;
+        double worst_clear = 1e9;
+
+        for (int step = 0; step < 6000; ++step) {
+            double sim_t = (double)step * dt;
+            double ha = 0.46 * sim_t;
+            obs[1].x = 1.65 * cos(ha); obs[1].y = 1.15 * sin(ha);
+            obs[1].vx = -1.65 * 0.46 * sin(ha); obs[1].vy = 1.15 * 0.46 * cos(ha);
+
+            for (int i = 2; i <= 3; ++i) {
+                obs[i].x += obs[i].vx * dt;
+                if (obs[i].x >  3.55) { obs[i].x =  3.55; obs[i].vx = -fabs(obs[i].vx); }
+                if (obs[i].x < -3.55) { obs[i].x = -3.55; obs[i].vx =  fabs(obs[i].vx); }
+            }
+            for (int i = 4; i <= 5; ++i) {
+                obs[i].y += obs[i].vy * dt;
+                if (obs[i].y >  1.05) { obs[i].y =  1.05; obs[i].vy = -fabs(obs[i].vy); }
+                if (obs[i].y < -1.05) { obs[i].y = -1.05; obs[i].vy =  fabs(obs[i].vy); }
+            }
+            double dx6 = (sx + 0.40 * svx) - obs[6].x;
+            double dy6 = (sy + 0.40 * svy) - obs[6].y;
+            double dn6 = hypot(dx6, dy6);
+            if (dn6 > 1.85) {
+                obs[6].vx += 1.2 * (0.52 * dx6 / dn6 - obs[6].vx) * dt;
+                obs[6].vy += 1.2 * (0.52 * dy6 / dn6 - obs[6].vy) * dt;
+            }
+            for (int j = 0; j < 6; ++j) {
+                double rx = obs[6].x - obs[j].x, ry = obs[6].y - obs[j].y;
+                double dist = hypot(rx, ry);
+                double min_sep = obs[6].radius + obs[j].radius + 1.15;
+                if (dist < min_sep && dist > 1e-6) {
+                    double push = 3.5 * (min_sep - dist);
+                    obs[6].vx += push * (rx / dist) * dt;
+                    obs[6].vy += push * (ry / dist) * dt;
+                }
+            }
+            double vn6 = hypot(obs[6].vx, obs[6].vy);
+            if (vn6 > 0.55 && vn6 > 1e-9) { obs[6].vx *= 0.55 / vn6; obs[6].vy *= 0.55 / vn6; }
+            obs[6].x += obs[6].vx * dt;
+            obs[6].y += obs[6].vy * dt;
+            if (obs[6].x >  3.60) { obs[6].x =  3.60; obs[6].vx = -fabs(obs[6].vx); }
+            if (obs[6].x < -3.60) { obs[6].x = -3.60; obs[6].vx =  fabs(obs[6].vx); }
+            if (obs[6].y >  2.10) { obs[6].y =  2.10; obs[6].vy = -fabs(obs[6].vy); }
+            if (obs[6].y < -2.10) { obs[6].y = -2.10; obs[6].vy =  fabs(obs[6].vy); }
+
+            double gx = wp_x[wp_idx], gy = wp_y[wp_idx];
+            if (hypot(gx - sx, gy - sy) < 0.45) {
+                wp_idx = (wp_idx + 1) % 4;
+                gx = wp_x[wp_idx]; gy = wp_y[wp_idx];
+            }
+
+            double dx = gx - sx, dy = gy - sy;
+            double dn = hypot(dx, dy) + 1e-6;
+            double raw_ax = 3.2 * (1.5 * dx / dn - svx);
+            double raw_ay = 3.2 * (1.5 * dy / dn - svy);
+
+            shield_filter_io_t io;
+            memset(&io, 0, sizeof(io));
+            io.state = (shield_state_t){sx, sy, svx, svy, (uint64_t)(step + 1) * 5000000ULL, (uint32_t)step, 0};
+            io.cmd   = (shield_cmd_req_t){raw_ax, raw_ay, io.state.timestamp_ns, (uint32_t)step, 0};
+            io.n_obstacles = 7;
+            memcpy(io.obstacles, obs, sizeof(obs));
+
+            shield_cmd_reply_t rep;
+            cbf_shield_filter(&ctx, &io, io.state.timestamp_ns + 50000ULL, &rep);
+
+            svx += rep.ax_safe * dt; svy += rep.ay_safe * dt;
+            sx  += svx * dt;         sy  += svy * dt;
+
+            double udx = gx - ux, udy = gy - uy;
+            double udn = hypot(udx, udy) + 1e-6;
+            uvx += 3.2 * (1.5 * udx / udn - uvx) * dt;
+            uvy += 3.2 * (1.5 * udy / udn - uvy) * dt;
+            ux += uvx * dt; uy += uvy * dt;
+
+            for (int i = 0; i < 7; ++i) {
+                if (hypot(ux - obs[i].x, uy - obs[i].y) < obs[i].radius + ctx.robot_radius) u_hits++;
+                double cl = hypot(sx - obs[i].x, sy - obs[i].y) - (obs[i].radius + ctx.robot_radius);
+                if (cl < worst_clear) worst_clear = cl;
+                if (cl < 0.0) s_hits++;
+            }
+        }
+        cbf_shield_refresh_percentiles(&ctx);
+        printf("[PASS] test_moving_obstacles_swarm_30s: Unfiltered hits=%d | QNX-Shield hits=%d (worst_clear=%.3fm, p50=%lluns, p99=%lluns)\n",
+               u_hits, s_hits, worst_clear,
+               (unsigned long long)ctx.stats.solve_p50_ns,
+               (unsigned long long)ctx.stats.solve_p99_ns);
+        assert(u_hits > 0);
+        assert(s_hits == 0);
+    }
 }
 
 int main(void) {
@@ -261,6 +475,7 @@ int main(void) {
     test_warrants();
     test_adversarial_head_to_head();
     test_watchdog_and_nan();
+    test_active_sidestep_and_pincer_lookahead();
     double ms = (double)(now_mono_ns() - t0) / 1e6;
     printf("=== ALL QNX-SHIELD C99 CORE TESTS PASSED in %.1f ms ===\n", ms);
     return 0;

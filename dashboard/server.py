@@ -197,6 +197,63 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(404)
         self.end_headers()
 
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/cmd":
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw = self.rfile.read(min(max(length, 0), 4096)) if length > 0 else b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            body = json.dumps({"ok": False, "error": f"invalid json: {exc}"}).encode("utf-8")
+            self._send_bytes(400, "application/json; charset=utf-8", body)
+            return
+
+        if not isinstance(data, dict):
+            body = json.dumps({"ok": False, "error": "expected JSON object"}).encode("utf-8")
+            self._send_bytes(400, "application/json; charset=utf-8", body)
+            return
+
+        sent: list[str] = []
+        if "scenario" in data:
+            try:
+                val = int(data["scenario"])
+                if 0 <= val <= 5:
+                    msg = f"scenario={val}"
+                    _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+                    sent.append(msg)
+            except (TypeError, ValueError):
+                pass
+        if "dyn" in data:
+            try:
+                val = 1 if int(data["dyn"]) != 0 else 0
+                msg = f"dyn={val}"
+                _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+                sent.append(msg)
+            except (TypeError, ValueError):
+                pass
+        for key in ("fault", "mode", "kill_ai", "tamper", "reset"):
+            if key in data:
+                try:
+                    val = int(data[key])
+                    msg = f"{key}={val}"
+                    _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+                    sent.append(msg)
+                except (TypeError, ValueError):
+                    pass
+        if "q" in data and isinstance(data["q"], str):
+            msg = data["q"].strip()
+            if msg:
+                _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+                sent.append(msg)
+
+        body = json.dumps({"ok": True, "sent": sent}).encode("utf-8")
+        self._send_bytes(200, "application/json; charset=utf-8", body)
+
 
 def main() -> None:
     t = threading.Thread(target=udp_listener, daemon=True)

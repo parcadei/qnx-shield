@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "generated_utc": "2026-12-14T18:50:04Z",
+  "generated_utc": "2026-12-14T19:23:01Z",
   "verification_profile": "ISO 26262 ASIL D / DO-178C Level A Static & Mutation Verification",
   "overall_passed": true,
   "mutant_gate": {
@@ -9,7 +9,7 @@
     "harness": "tests/qnx_shield_mutant_gate.c",
     "baseline_status": "PASS",
     "baseline_output": "MUTANT_GATE_PASS: 16/16 invariant checks passed",
-    "baseline_duration_ms": 785.56,
+    "baseline_duration_ms": 2620.32,
     "total_mutants": 16,
     "killed": 16,
     "survived": 0,
@@ -24,7 +24,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T01: Dykstra halfspace projection pushed in wrong direction (line 80)",
-        "duration_ms": 775.33
+        "duration_ms": 1039.33
       },
       {
         "id": "M02",
@@ -34,7 +34,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T02: directional-KE braking authority weakened below threshold (line 151)",
-        "duration_ms": 773.49
+        "duration_ms": 1317.94
       },
       {
         "id": "M03",
@@ -44,7 +44,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T03: speed-ceiling halfspace did not decelerate overspeed robot (line 174)",
-        "duration_ms": 763.15
+        "duration_ms": 1207.56
       },
       {
         "id": "M04",
@@ -54,7 +54,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T04: actuator L2 ball bound exceeded (line 192)",
-        "duration_ms": 859.01
+        "duration_ms": 1687.87
       },
       {
         "id": "M05",
@@ -64,7 +64,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T05: non-zero reserved[8] tail was not rejected with -8 (line 206)",
-        "duration_ms": 871.62
+        "duration_ms": 1745.13
       },
       {
         "id": "M06",
@@ -74,7 +74,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T06: corrupted warrant MAC was not rejected with -6 (line 219)",
-        "duration_ms": 901.71
+        "duration_ms": 1517.5
       },
       {
         "id": "M07",
@@ -84,7 +84,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T07: replayed warrant nonce was not rejected with -4 (line 233)",
-        "duration_ms": 850.85
+        "duration_ms": 1552.31
       },
       {
         "id": "M08",
@@ -94,7 +94,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T08: expired warrant was not rejected with -5 (line 249)",
-        "duration_ms": 873.87
+        "duration_ms": 1073.27
       },
       {
         "id": "M09",
@@ -104,7 +104,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T09: NaN state did not trip fail-closed watchdog (line 270)",
-        "duration_ms": 817.32
+        "duration_ms": 1817.56
       },
       {
         "id": "M10",
@@ -114,7 +114,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T10: clock rollback did not trip watchdog (line 294)",
-        "duration_ms": 873.59
+        "duration_ms": 1503.14
       },
       {
         "id": "M11",
@@ -123,8 +123,8 @@
         "description": "Bypassed n_obstacles <= SHIELD_MAX_OBSTACLES upper-bound clamp",
         "status": "KILLED",
         "exit_code": -6,
-        "kill_reason": "==45918==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x00016d1a3b78 at pc 0x000102c4f60c bp 0x00016d19dd10 sp 0x00016d19dd08",
-        "duration_ms": 3901.2
+        "kill_reason": "==39477==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x00016ce57018 at pc 0x000102f9dd98 bp 0x00016ce51210 sp 0x00016ce51208",
+        "duration_ms": 2666.12
       },
       {
         "id": "M12",
@@ -134,7 +134,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T12: 1-bit diff in high 8 bytes of cbf_ct_memeq16 was ignored (line 334)",
-        "duration_ms": 1743.64
+        "duration_ms": 988.76
       },
       {
         "id": "M13",
@@ -144,7 +144,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T13: record[1].prev_hash does not match record[0].record_hash (line 361)",
-        "duration_ms": 918.9
+        "duration_ms": 969.78
       },
       {
         "id": "M14",
@@ -154,7 +154,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T14: spliced prev_hash was not rejected (line 387)",
-        "duration_ms": 824.58
+        "duration_ms": 1014.51
       },
       {
         "id": "M15",
@@ -164,7 +164,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T15: payload bit-flip was not rejected (line 409)",
-        "duration_ms": 866.66
+        "duration_ms": 1165.34
       },
       {
         "id": "M16",
@@ -174,7 +174,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T16: 1-bit diff in byte 31 of cbf_bb_ct_memeq32 was ignored (line 422)",
-        "duration_ms": 850.55
+        "duration_ms": 989.33
       }
     ]
   },
@@ -211,15 +211,15 @@
       "x86_64": {
         "cbf_qp_core.o": {
           "object_path": "build/qnx_x86_64/cbf_qp_core.o",
-          "sha256": "2a914d0ac80b31acc098029a847180ee1c654bb9b45a45f59933d9efa44dd594",
-          "size_text_bytes": 7250,
-          "dot_text_bytes": 6714,
-          "rodata_bytes": 248,
+          "sha256": "e8f3d53d1f660f3aaa9d357d944ddaa750b0599648a9afc5bffabd5ecd1c0b91",
+          "size_text_bytes": 13282,
+          "dot_text_bytes": 12554,
+          "rodata_bytes": 352,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 1328,
-          "defined_functions_count": 7,
-          "fp_instruction_count": 153,
+          "static_instruction_count": 2375,
+          "defined_functions_count": 9,
+          "fp_instruction_count": 329,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -237,13 +237,13 @@
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 22,
+          "backward_branch_loops": 43,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_shield_filter",
-            "hot_function_static_instructions": 973,
-            "max_loop_body_instructions": 760,
+            "hot_function_static_instructions": 1632,
+            "max_loop_body_instructions": 680,
             "max_bounded_iterations": 221,
-            "worst_case_instruction_envelope": 168173,
+            "worst_case_instruction_envelope": 151232,
             "bound_basis": "4 arena walls + <=8 obstacles (SHIELD_MAX_OBSTACLES=8) + 1 speed ceiling = <=13 active halfspaces; DYKSTRA_SWEEPS=16 outer sweeps * <=13 halfspaces = <=208 inner projections; residual feasibility check <=13"
           },
           "checks": {
@@ -407,7 +407,7 @@
         },
         "cbf_sheaf_h1.o": {
           "object_path": "build/qnx_x86_64/cbf_sheaf_h1.o",
-          "sha256": "b146b876df50f9777fa980aaa07ba8adfed2ede531868ca35bf1e6ce0a98b7c0",
+          "sha256": "28849b65fbb1818c15f8b880de179e2cf16e55922d3168d44f343b66ff52b046",
           "size_text_bytes": 3812,
           "dot_text_bytes": 3588,
           "rodata_bytes": 128,
@@ -447,15 +447,15 @@
         },
         "cbf_sprt_chatter.o": {
           "object_path": "build/qnx_x86_64/cbf_sprt_chatter.o",
-          "sha256": "40558a00c9201fb9899ff74915bd657f4424379befcd7db388ff339d1bd5411f",
-          "size_text_bytes": 3252,
-          "dot_text_bytes": 2900,
+          "sha256": "c137c83327473b666d8835e59c385333c9347755480a4af8dfec1cbc29d7f822",
+          "size_text_bytes": 3070,
+          "dot_text_bytes": 2726,
           "rodata_bytes": 184,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 616,
+          "static_instruction_count": 594,
           "defined_functions_count": 3,
-          "fp_instruction_count": 86,
+          "fp_instruction_count": 72,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -463,18 +463,18 @@
           "unique_external_symbols": [
             "__isfinite",
             "exp",
-            "log",
-            "sqrt"
+            "hypot",
+            "log"
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 4,
+          "backward_branch_loops": 5,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_sprt_step",
-            "hot_function_static_instructions": 441,
-            "max_loop_body_instructions": 52,
+            "hot_function_static_instructions": 373,
+            "max_loop_body_instructions": 83,
             "max_bounded_iterations": 16,
-            "worst_case_instruction_envelope": 1221,
+            "worst_case_instruction_envelope": 1618,
             "bound_basis": "Fixed 16-step caller-owned ring buffer for Wald SPRT + contraction ratio check"
           },
           "checks": {
@@ -528,15 +528,15 @@
       "aarch64le": {
         "cbf_qp_core.o": {
           "object_path": "build/qnx_aarch64le/cbf_qp_core.o",
-          "sha256": "d8595bc2e69ba4e718666424033176a3a0fad5ae61eefacae044a25eccf7740c",
-          "size_text_bytes": 5008,
-          "dot_text_bytes": 4424,
-          "rodata_bytes": 184,
+          "sha256": "26ada43c8f435c3c3ae720fc0eb0f616a6e54f14c9abbe9015323b2c9919058e",
+          "size_text_bytes": 9072,
+          "dot_text_bytes": 8216,
+          "rodata_bytes": 240,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 1106,
-          "defined_functions_count": 7,
-          "fp_instruction_count": 202,
+          "static_instruction_count": 2054,
+          "defined_functions_count": 9,
+          "fp_instruction_count": 437,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -553,13 +553,13 @@
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 78,
+          "backward_branch_loops": 132,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_shield_filter",
-            "hot_function_static_instructions": 756,
-            "max_loop_body_instructions": 558,
+            "hot_function_static_instructions": 1353,
+            "max_loop_body_instructions": 899,
             "max_bounded_iterations": 221,
-            "worst_case_instruction_envelope": 123516,
+            "worst_case_instruction_envelope": 199133,
             "bound_basis": "4 arena walls + <=8 obstacles (SHIELD_MAX_OBSTACLES=8) + 1 speed ceiling = <=13 active halfspaces; DYKSTRA_SWEEPS=16 outer sweeps * <=13 halfspaces = <=208 inner projections; residual feasibility check <=13"
           },
           "checks": {
@@ -725,7 +725,7 @@
         },
         "cbf_sheaf_h1.o": {
           "object_path": "build/qnx_aarch64le/cbf_sheaf_h1.o",
-          "sha256": "ab8fbaed5e5483b8035c86efd1d2a78a75d6c5e16949e2894f9af9843c8d2d6a",
+          "sha256": "0de37ed83804ae2fec9dd7cb57e7079b2a1d25310aa3fa72116feb0e85827787",
           "size_text_bytes": 2584,
           "dot_text_bytes": 2192,
           "rodata_bytes": 80,
@@ -765,15 +765,15 @@
         },
         "cbf_sprt_chatter.o": {
           "object_path": "build/qnx_aarch64le/cbf_sprt_chatter.o",
-          "sha256": "09fc555e2d664fcd154188db2d6e883dd6dde9f782ed232f959364e38d1d325e",
-          "size_text_bytes": 2284,
-          "dot_text_bytes": 1812,
+          "sha256": "b33226a4f7b54025c9374841c8b023243519b3c2cc86fd7302b3bd2261cb33ab",
+          "size_text_bytes": 2424,
+          "dot_text_bytes": 1928,
           "rodata_bytes": 120,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 453,
+          "static_instruction_count": 482,
           "defined_functions_count": 3,
-          "fp_instruction_count": 114,
+          "fp_instruction_count": 113,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -781,18 +781,18 @@
           "unique_external_symbols": [
             "__isfinite",
             "exp",
-            "log",
-            "sqrt"
+            "hypot",
+            "log"
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 21,
+          "backward_branch_loops": 23,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_sprt_step",
-            "hot_function_static_instructions": 301,
-            "max_loop_body_instructions": 235,
+            "hot_function_static_instructions": 290,
+            "max_loop_body_instructions": 222,
             "max_bounded_iterations": 16,
-            "worst_case_instruction_envelope": 3826,
+            "worst_case_instruction_envelope": 3620,
             "bound_basis": "Fixed 16-step caller-owned ring buffer for Wald SPRT + contraction ratio check"
           },
           "checks": {
