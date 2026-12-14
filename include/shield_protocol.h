@@ -1,0 +1,159 @@
+/*
+ * shield_protocol.h — QNX-Shield IPC Protocol, 128-Byte Ring-0 Capability Warrant & DEVCTL ABI
+ *
+ * Pure C99, zero dynamic allocation, fixed-width packed structures shared across:
+ *   - cbf_shield_resmgr (/dev/cbf_shield)  [safety APS partition, PROCMGR privileged]
+ *   - ai_planner_untrusted                 [ai_untrusted APS partition, PROCMGR locked down]
+ *   - plant_sim                            [1 kHz deterministic physics + telemetry]
+ *   - ham_guardian                         [QNX HAM entity supervision & auto-restart]
+ */
+#ifndef QNX_SHIELD_PROTOCOL_H
+#define QNX_SHIELD_PROTOCOL_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __QNX__
+#include <devctl.h>
+#include <sys/iomsg.h>
+#endif
+
+#define SHIELD_DEVICE_PATH      "/dev/cbf_shield"
+#define SHIELD_MAX_OBSTACLES    8
+#define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */
+#define SHIELD_WARRANT_VERSION  1u
+
+/* Safety operating envelopes (mode switches require a valid 128-byte Ring-0 Warrant) */
+typedef enum {
+    SHIELD_MODE_HUMAN_COLLAB = 0,  /* Strict speed (1.2 m/s), wide safety margin (0.45 m) */
+    SHIELD_MODE_CAGED_FAST   = 1,  /* Higher speed (2.8 m/s), tighter margin (0.20 m)     */
+    SHIELD_MODE_ESTOP        = 2   /* Hard zero-energy braking regardless of AI command   */
+} shield_mode_t;
+
+/* Fault-injection flags for live QNX 8.0 demo verification */
+typedef enum {
+    FAULT_NONE              = 0,
+    FAULT_ADVERSARIAL_AI    = 1 << 0, /* AI commands full-throttle directly into obstacle */
+    FAULT_CPU_STARVATION    = 1 << 1, /* AI spawns 100% CPU burn threads in ai_untrusted  */
+    FAULT_WATCHDOG_TIMEOUT  = 1 << 2  /* AI freezes / killed -> Dead-Man Watchdog brakes  */
+} shield_fault_flags_t;
+
+/* 2D circular obstacle (static wall/pillar or moving human operator) */
+typedef struct {
+    double x;       /* meters */
+    double y;       /* meters */
+    double vx;      /* m/s    */
+    double vy;      /* m/s    */
+    double radius;  /* meters */
+} shield_obstacle_t;
+
+/* 2D double-integrator robot state */
+typedef struct {
+    double x;
+    double y;
+    double vx;
+    double vy;
+    uint64_t timestamp_ns;
+    uint32_t seq;
+    uint32_t _pad;
+} shield_state_t;
+
+/* Raw acceleration command proposed by untrusted AI/VLA planner */
+typedef struct {
+    double ax;
+    double ay;
+    uint64_t timestamp_ns;
+    uint32_t seq;
+    uint32_t fault_flags;
+} shield_cmd_req_t;
+
+/* Certified safe acceleration command + deterministic timing/CBF receipt returned by /dev/cbf_shield */
+typedef struct {
+    double ax_safe;
+    double ay_safe;
+    double ax_raw;
+    double ay_raw;
+    double min_barrier_h;       /* minimum h(x) across all obstacles & arena walls (>= 0 is safe) */
+    double intervention_norm;   /* ||u_safe - u_raw||_2 (0.0 when AI command is already safe)     */
+    uint64_t solve_time_ns;     /* exact CBF-QP solver wall latency in nanoseconds                */
+    uint64_t reply_time_ns;     /* CLOCK_MONOTONIC timestamp at MsgReply                          */
+    uint32_t mode;              /* active shield_mode_t                                           */
+    uint32_t clamped;           /* 1 if CBF-QP or Directional-KE modified the command             */
+    uint32_t watchdog_active;   /* 1 if Dead-Man Watchdog overrode stale/crashed AI               */
+    uint32_t seq;
+} shield_cmd_reply_t;
+
+/*
+ * 128-Byte Ring-0 Capability Warrant (BT-132 ABI)
+ * Required to switch /dev/cbf_shield operating envelopes (e.g., HUMAN_COLLAB -> CAGED_FAST).
+ * Authenticated with keyed FNV-1a-128 / SipHash-style dual-64 MAC; zero heap allocation.
+ */
+typedef struct {
+    uint32_t magic;             /* SHIELD_WARRANT_MAGIC                                           */
+    uint16_t version;           /* SHIELD_WARRANT_VERSION                                         */
+    uint16_t requested_mode;    /* target shield_mode_t                                           */
+    uint64_t issuer_pid;        /* issuing process ID                                             */
+    uint64_t issued_ns;         /* CLOCK_MONOTONIC issue timestamp                                */
+    uint64_t expires_ns;        /* CLOCK_MONOTONIC expiry timestamp                               */
+    uint64_t nonce;             /* monotonic anti-replay nonce                                    */
+    double   max_speed_mps;     /* envelope speed ceiling                                         */
+    double   max_accel_mps2;    /* envelope acceleration ceiling                                  */
+    double   safety_margin_m;   /* extra radial clearance around obstacles                        */
+    double   cbf_gamma;         /* CBF class-K decay rate                                         */
+    uint8_t  policy_label[32];  /* human-readable ASCII policy tag                                */
+    uint64_t mac_lo;            /* 128-bit keyed MAC (low 64 bits)                                */
+    uint64_t mac_hi;            /* 128-bit keyed MAC (high 64 bits)                               */
+    uint8_t  reserved[8];       /* pad to exact 128 bytes                                         */
+} shield_warrant_128b_t;
+
+_Static_assert(sizeof(shield_warrant_128b_t) == 128, "shield_warrant_128b_t must be exactly 128 bytes");
+
+/* Combined IPC request payload for atomic MsgSend() / devctl() */
+typedef struct {
+    shield_state_t    state;
+    shield_cmd_req_t  cmd;
+    uint32_t          n_obstacles;
+    uint32_t          _pad;
+    shield_obstacle_t obstacles[SHIELD_MAX_OBSTACLES];
+} shield_filter_io_t;
+
+/* Live status snapshot for dashboard / CLI diagnostics */
+typedef struct {
+    uint64_t total_cycles;
+    uint64_t total_clamps;
+    uint64_t total_violations;
+    uint64_t watchdog_trips;
+    uint64_t warrant_accepts;
+    uint64_t warrant_rejects;
+    uint64_t ham_restarts;
+    uint64_t solve_p50_ns;
+    uint64_t solve_p99_ns;
+    uint64_t solve_max_ns;
+    uint32_t active_mode;
+    uint32_t aps_partition_id;
+} shield_stats_t;
+
+/* QNX devctl() command codes (and portable POSIX fallback constants) */
+#ifdef __QNX__
+#define DCMD_SHIELD_FILTER      __DIOTF(_DCMD_MISC, 1, shield_filter_io_t)
+#define DCMD_SHIELD_WARRANT     __DIOT(_DCMD_MISC,  2, shield_warrant_128b_t)
+#define DCMD_SHIELD_GET_STATS   __DIOF(_DCMD_MISC,  3, shield_stats_t)
+#define DCMD_SHIELD_SET_FAULT   __DIOT(_DCMD_MISC,  4, uint32_t)
+#else
+#define DCMD_SHIELD_FILTER      0x5101u
+#define DCMD_SHIELD_WARRANT     0x5102u
+#define DCMD_SHIELD_GET_STATS   0x5103u
+#define DCMD_SHIELD_SET_FAULT   0x5104u
+#endif
+
+/* QNX raw MsgSend/MsgReceive message type for zero-copy IPC path */
+#define SHIELD_MSG_TYPE_FILTER  0x8100u
+
+typedef struct {
+    uint16_t           type;
+    uint16_t           subtype;
+    uint32_t           flags;
+    shield_filter_io_t io;
+} shield_ipc_msg_t;
+
+#endif /* QNX_SHIELD_PROTOCOL_H */

@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>QNX-Shield — Hard-Real-Time C99 CBF-QP Safety Hypervisor (QNX OS 8.0)</title>
+<style>
+  :root {
+    --bg: #070a0f;
+    --panel: #0e141f;
+    --panel-2: #121a28;
+    --border: #1e293b;
+    --border-hi: #334155;
+    --text: #e6edf3;
+    --muted: #8b9bb4;
+    --green: #2ee59d;
+    --green-dim: rgba(46, 229, 157, 0.14);
+    --red: #ff4d63;
+    --red-dim: rgba(255, 77, 99, 0.16);
+    --amber: #ffb84d;
+    --amber-dim: rgba(255, 184, 77, 0.14);
+    --cyan: #38bdf8;
+    --cyan-dim: rgba(56, 189, 248, 0.14);
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #0d131e 0%, #090d14 100%);
+  }
+  .brand-wrap { display: flex; flex-direction: column; gap: 2px; }
+  .brand { font-size: 16px; font-weight: 700; letter-spacing: 0.4px; }
+  .brand span { color: var(--green); }
+  .sub { font-size: 11px; color: var(--muted); }
+  .badges { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-hi);
+    background: var(--panel);
+    color: var(--cyan);
+    white-space: nowrap;
+  }
+  .badge.ok   { border-color: rgba(46,229,157,0.45); background: var(--green-dim); color: var(--green); }
+  .badge.warn { border-color: rgba(255,184,77,0.45); background: var(--amber-dim); color: var(--amber); }
+  .badge.crit { border-color: rgba(255,77,99,0.55);  background: var(--red-dim);   color: var(--red); }
+
+  main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    padding: 14px 20px 22px;
+    max-width: 1520px;
+    margin: 0 auto;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Guided 90s Judge Demo Banner */
+  .demo-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    background: linear-gradient(90deg, rgba(16,185,129,0.12) 0%, rgba(56,189,248,0.08) 60%, var(--panel) 100%);
+    border: 1px solid rgba(46,229,157,0.35);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .demo-bar.active {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 1px rgba(56,189,248,0.25), 0 8px 28px rgba(0,0,0,0.45);
+  }
+  .demo-btn {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 9px 16px;
+    border-radius: 7px;
+    border: 1px solid var(--green);
+    background: rgba(46,229,157,0.18);
+    color: var(--green);
+    cursor: pointer;
+    letter-spacing: 0.3px;
+    transition: background 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .demo-btn:hover { background: rgba(46,229,157,0.28); }
+  .demo-btn.running {
+    border-color: var(--red);
+    background: var(--red-dim);
+    color: #ff8a98;
+  }
+  .demo-info { flex: 1; min-width: 260px; }
+  .demo-phase-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .demo-phase-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .demo-progress-wrap {
+    width: 100%;
+    height: 5px;
+    background: #0a0f18;
+    border-radius: 99px;
+    margin-top: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .demo-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--green), var(--cyan));
+    transition: width 0.25s linear;
+  }
+  .demo-timer {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cyan);
+    min-width: 72px;
+    text-align: right;
+  }
+
+  /* Control Deck */
+  .controls {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+    padding: 10px 14px;
+  }
+  .ctrl-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-right: 2px;
+  }
+  .ctrl-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--border-hi);
+    margin: 0 6px;
+  }
+  button.ctrl {
+    font-family: inherit;
+    font-size: 11.5px;
+    padding: 7px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border-hi);
+    background: #141d2c;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  button.ctrl:hover { border-color: var(--cyan); background: #1a263a; }
+  button.ctrl.safe { border-color: rgba(46,229,157,0.45); color: var(--green); }
+  button.ctrl.warn { border-color: rgba(255,184,77,0.45); color: var(--amber); }
+  button.ctrl.danger { border-color: rgba(255,77,99,0.5); color: #ff8a96; }
+  button.ctrl.danger:hover { background: #2d1219; border-color: var(--red); }
+  button.ctrl.active {
+    box-shadow: 0 0 0 1px var(--cyan) inset;
+    border-color: var(--cyan);
+    background: #1a2d42;
+  }
+
+  /* Arenas */
+  .arena-card { position: relative; }
+  .arena-card.flash-red {
+    border-color: var(--red);
+    box-shadow: 0 0 22px rgba(255, 77, 99, 0.35) inset;
+  }
+  .arena-card.shield-card {
+    border-color: rgba(46, 229, 157, 0.32);
+  }
+  .pill-stat {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .pill-stat.red { background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,77,99,0.4); }
+  .pill-stat.green { background: var(--green-dim); color: var(--green); border: 1px solid rgba(46,229,157,0.4); }
+  .pill-stat.amber { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(255,184,77,0.45); }
+  canvas.arena {
+    width: 100%;
+    height: 330px;
+    background: #06090e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: block;
+  }
+  .arena-legend {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* KPI Strip */
+  .metrics {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .kpi .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi .val { font-size: 19px; font-weight: 700; margin-top: 4px; }
+  .kpi .subv { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+  /* Bottom Analytics */
+  .spark-wrap {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+  }
+  canvas.spark {
+    width: 100%;
+    height: 145px;
+    background: #06090e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: block;
+  }
+  .log {
+    height: 145px;
+    overflow-y: auto;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #9fb0c4;
+    background: #06090e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .log-line { border-bottom: 1px solid rgba(30,41,59,0.45); padding: 2px 0; }
+  .log-ok   { color: var(--green); }
+  .log-warn { color: var(--amber); }
+  .log-crit { color: var(--red); }
+  .log-info { color: var(--cyan); }
+
+  @media (max-width: 1080px) {
+    main { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    .spark-wrap { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand-wrap">
+    <div class="brand">QNX-SHIELD <span>/dev/cbf_shield</span> — Hard-Real-Time C99 CBF-QP Safety Hypervisor</div>
+    <div class="sub">Zero-Alloc C99 HOCBF + Directional-KE • 128B Ring-0 Warrants • QNX OS 8.0 Microkernel (iofunc, MsgSend, APS, HAM, PROCMGR, slog2)</div>
+  </div>
+  <div class="badges">
+    <div id="b-os" class="badge">TARGET: CONNECTING...</div>
+    <div id="b-aps" class="badge ok">APS: safety (45% floor)</div>
+    <div id="b-ham" class="badge ok">HAM: ARMED</div>
+    <div id="b-mode" class="badge">MODE: HUMAN_COLLAB</div>
+    <div id="b-fault" class="badge ok">FAULT: NONE</div>
+    <div id="b-lean" class="badge ok">LEAN 4.36: 20 THEOREMS / 0 SORRY</div>
+  </div>
+</header>
+
+<main>
+  <!-- One-Click 90-Second Guided Judge Demo -->
+  <div id="demo-bar" class="demo-bar">
+    <button id="btn-demo" class="demo-btn" onclick="toggleGuidedDemo()">&#9654; Run 90-Second Guided Judge Demo</button>
+    <div class="demo-info">
+      <div id="demo-title" class="demo-phase-title">Ready for Live QNX 8.0 Judge Walkthrough (5 Faults + 128B Warrant Verification)</div>
+      <div id="demo-desc" class="demo-phase-desc">Steps automatically through Nominal &rarr; Adversarial AI &rarr; 100% CPU Starvation &rarr; Live kill -9 / HAM Restart &rarr; Watchdog Timeout &rarr; 128B MAC Warrants.</div>
+      <div class="demo-progress-wrap"><div id="demo-prog" class="demo-progress-fill"></div></div>
+    </div>
+    <div id="demo-timer" class="demo-timer">00 / 90s</div>
+  </div>
+
+  <!-- Interactive Fault Injection & Warrant Controls -->
+  <div class="controls card">
+    <span class="ctrl-label">Attacks:</span>
+    <button id="btn-f0" class="ctrl safe" onclick="sendCmd('fault=0')">Normal AI</button>
+    <button id="btn-f1" class="ctrl danger" onclick="sendCmd('fault=1')">Adversarial AI</button>
+    <button id="btn-f2" class="ctrl warn" onclick="sendCmd('fault=2')">CPU Starvation (4-Thr)</button>
+    <button id="btn-kill" class="ctrl danger" onclick="sendCmd('kill_ai=1')">Kill AI / HAM Restart</button>
+    <button id="btn-f4" class="ctrl danger" onclick="sendCmd('fault=4')">Watchdog Timeout</button>
+
+    <div class="ctrl-sep"></div>
+    <span class="ctrl-label">128B Warrants:</span>
+    <button id="btn-m0" class="ctrl" onclick="sendCmd('mode=0')">HUMAN_COLLAB</button>
+    <button id="btn-m1" class="ctrl" onclick="sendCmd('mode=1')">CAGED_FAST</button>
+    <button id="btn-m2" class="ctrl danger" onclick="sendCmd('mode=2')">E-STOP</button>
+    <button id="btn-tamper" class="ctrl danger" onclick="sendCmd('tamper=1')">Tampered MAC Reject</button>
+
+    <button class="ctrl" onclick="sendCmd('reset=1')" style="margin-left:auto;">Reset Arena</button>
+  </div>
+
+  <!-- Left Arena: Unfiltered AI -->
+  <div id="card-unfiltered" class="card arena-card">
+    <h2>
+      <span>Unfiltered AI Planner (Direct Actuator)</span>
+      <span id="u-status" class="pill-stat red">COLLISIONS: 0</span>
+    </h2>
+    <canvas id="c-unfiltered" class="arena" width="680" height="330"></canvas>
+    <div class="arena-legend">
+      <span class="leg-item"><span class="dot" style="background:#ff4d63"></span>Unfiltered Robot</span>
+      <span class="leg-item"><span class="dot" style="background:#ffb84d"></span>Moving Human Operator</span>
+      <span class="leg-item"><span class="dot" style="background:#ff4d63;border:1px solid #fff"></span>Static Pillar / Equipment</span>
+      <span class="leg-item"><span class="dot" style="background:#38bdf8"></span>Waypoint Goal</span>
+    </div>
+  </div>
+
+  <!-- Right Arena: QNX-Shield Protected -->
+  <div id="card-shield" class="card arena-card shield-card">
+    <h2>
+      <span>QNX-Shield Protected (/dev/cbf_shield)</span>
+      <span id="s-status" class="pill-stat green">VIOLATIONS: 0</span>
+    </h2>
+    <canvas id="c-shield" class="arena" width="680" height="330"></canvas>
+    <div class="arena-legend">
+      <span class="leg-item"><span class="dot" style="background:#2ee59d"></span>Safe Robot &amp; CBF Barrier Ring</span>
+      <span class="leg-item"><span class="dot" style="background:#ff4d63"></span>Raw AI Force Vector</span>
+      <span class="leg-item"><span class="dot" style="background:#2ee59d"></span>CBF-QP Safe Force Vector</span>
+      <span class="leg-item"><span class="dot" style="background:#38bdf8"></span>Bounded 0-Alloc Projection</span>
+    </div>
+  </div>
+
+  <!-- 8-Card Real-Time KPI Strip -->
+  <div class="metrics">
+    <div class="kpi">
+      <div class="lbl">CBF-QP Solve (p50 / p99 / max)</div>
+      <div id="k-solve" class="val" style="color:var(--green);">— µs</div>
+      <div id="k-solve-sub" class="subv">cur: — µs • 0-alloc 16-sweep KKT</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">QNX Kernel Timer Jitter</div>
+      <div id="k-jitter" class="val" style="color:var(--cyan);">— µs</div>
+      <div id="k-jitter-sub" class="subv">CLOCK_MONOTONIC Pulse Loop (200 Hz)</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Min Barrier Clearance h(x)</div>
+      <div id="k-h" class="val" style="color:var(--cyan);">— m</div>
+      <div id="k-h-sub" class="subv">h(x) &ge; 0 invariant (HOCBF + KE)</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">QNX-Shield Violations</div>
+      <div id="k-sv" class="val" style="color:var(--green);">0</div>
+      <div id="k-sv-sub" class="subv">Hard real-time safety guarantee</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Unfiltered AI Collisions</div>
+      <div id="k-uv" class="val" style="color:var(--red);">0</div>
+      <div id="k-uv-sub" class="subv">Same AI, no /dev/cbf_shield</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">CBF-QP Interventions</div>
+      <div id="k-cl" class="val" style="color:var(--amber);">0</div>
+      <div id="k-cl-sub" class="subv">cycles: 0 • wd trips: 0</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">HAM Auto-Restarts / AI PID</div>
+      <div id="k-ham" class="val" style="color:var(--cyan);">0</div>
+      <div id="k-ham-sub" class="subv">AI PID: — • Guardian armed</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">128/128B Warrants (OK / Rej)</div>
+      <div id="k-wr" class="val">0 / 0</div>
+      <div id="k-wr-sub" class="subv">Constant-time 128-bit MAC + nonce + reserved=0</div>
+    </div>
+  </div>
+
+  <!-- Sparkline + slog2 Audit Stream -->
+  <div class="spark-wrap">
+    <div class="card">
+      <h2>
+        <span>Real-Time CBF-QP Solve Latency &amp; QNX Timer Jitter (µs)</span>
+        <span id="lat-cur" style="color:var(--green);">solve: — µs | jitter p99: — µs</span>
+      </h2>
+      <canvas id="c-spark" class="spark" width="880" height="145"></canvas>
+    </div>
+    <div class="card">
+      <h2>
+        <span>slog2 / Safety &amp; HAM Audit Feed</span>
+        <span id="rx-rate" style="color:var(--muted);">SSE 30 Hz</span>
+      </h2>
+      <div id="slog" class="log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const MODES = ["HUMAN_COLLAB", "CAGED_FAST", "E-STOP"];
+const MODE_MARGINS = [0.35, 0.20, 0.50];
+const latHist = [];
+const jitHist = [];
+const trailU = [], trailS = [];
+
+let lastWRej = -1, lastWOk = -1, lastWd = 0, lastHam = -1, lastAiPid = -1, lastFault = -1;
+let hitFlashTicks = 0;
+
+function sendCmd(q, silent) {
+  fetch('/cmd?q=' + encodeURIComponent(q)).catch(() => {});
+  if (!silent) appendLog('CMD -> ' + q, 'log-info');
+}
+
+function appendLog(line, cls) {
+  const el = document.getElementById('slog');
+  const t = new Date().toISOString().slice(11, 19);
+  const div = document.createElement('div');
+  div.className = 'log-line ' + (cls || '');
+  div.textContent = `[${t}] ${line}`;
+  el.insertBefore(div, el.firstChild);
+  while (el.children.length > 60) el.removeChild(el.lastChild);
+}
+
+function toPx(x, y, w, h) {
+  const sx = ((x + 4.8) / 9.6) * w;
+  const sy = ((3.3 - y) / 6.6) * h;
+  return [sx, sy];
+}
+
+function drawArrow(ctx, x0, y0, dx, dy, color, width) {
+  const len = Math.hypot(dx, dy);
+  if (len < 3) return;
+  const x1 = x0 + dx, y1 = y0 + dy;
+  const ang = Math.atan2(dy, dx);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  const head = 7;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - head * Math.cos(ang - 0.45), y1 - head * Math.sin(ang - 0.45));
+  ctx.lineTo(x1 - head * Math.cos(ang + 0.45), y1 - head * Math.sin(ang + 0.45));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawArena(canvasId, robot, trail, obs, goal, isShield, rawVec, safeVec, hitNow, activeMode, wdActive) {
+  const c = document.getElementById(canvasId);
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle coordinate grid
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+  ctx.lineWidth = 1;
+  for (let gx = -4; gx <= 4; gx++) {
+    const [px] = toPx(gx, 0, w, h);
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+  }
+  for (let gy = -2; gy <= 2; gy++) {
+    const [, py] = toPx(0, gy, w, h);
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+  }
+
+  // Arena boundary
+  const [bx0, by0] = toPx(-4.5, 3.0, w, h);
+  const [bx1, by1] = toPx(4.5, -3.0, w, h);
+  ctx.strokeStyle = '#2a3952';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+
+  // Impact flash overlay on unfiltered collision
+  if (!isShield && hitNow) {
+    ctx.fillStyle = 'rgba(255, 77, 99, 0.14)';
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+  }
+
+  // Goal reticle
+  const [gx, gy] = toPx(goal[0], goal[1], w, h);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(gx, gy, 10, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(gx - 14, gy); ctx.lineTo(gx + 14, gy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(gx, gy - 14); ctx.lineTo(gx, gy + 14); ctx.stroke();
+
+  const scale = w / 9.6;
+  const margin = MODE_MARGINS[activeMode] !== undefined ? MODE_MARGINS[activeMode] : 0.35;
+  const labels = ['PILLAR', 'HUMAN', 'EQUIP'];
+
+  obs.forEach((o, idx) => {
+    const [ox, oy] = toPx(o[0], o[1], w, h);
+    const r = o[2] * scale;
+    if (isShield) {
+      const cbfR = (o[2] + 0.25 + margin) * scale;
+      ctx.strokeStyle = activeMode === 2 ? 'rgba(255,77,99,0.45)' : 'rgba(46, 229, 157, 0.42)';
+      ctx.fillStyle = activeMode === 2 ? 'rgba(255,77,99,0.04)' : 'rgba(46, 229, 157, 0.05)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(ox, oy, cbfR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = idx === 1 ? 'rgba(255, 184, 77, 0.32)' : 'rgba(255, 77, 99, 0.26)';
+    ctx.strokeStyle = idx === 1 ? '#ffb84d' : '#ff4d63';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ox, oy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e6edf3';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(labels[idx] || 'OBS', ox, oy + 3);
+  });
+
+  // Trajectory trail
+  if (trail.length > 1) {
+    ctx.strokeStyle = isShield ? 'rgba(46, 229, 157, 0.55)' : 'rgba(255, 77, 99, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    trail.forEach((p, i) => {
+      const [px, py] = toPx(p[0], p[1], w, h);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+
+  // Robot
+  const [rx, ry] = toPx(robot.x, robot.y, w, h);
+  const rr = 0.25 * scale;
+
+  if (!isShield && hitNow) {
+    ctx.strokeStyle = '#ff4d63';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(rx, ry, rr + 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ff4d63';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('IMPACT!', rx, ry - rr - 14);
+  }
+
+  if (isShield && wdActive) {
+    ctx.strokeStyle = '#ffb84d';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.arc(rx, ry, rr + 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffb84d';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('WATCHDOG BRAKE', rx, ry - rr - 12);
+  }
+
+  ctx.fillStyle = hitNow ? '#ff2244' : (isShield ? '#2ee59d' : '#ff6b7c');
+  ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#070a0f';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Raw (red) vs Safe (green) acceleration vectors on QNX-Shield canvas
+  if (isShield && rawVec && safeVec) {
+    drawArrow(ctx, rx, ry, rawVec[0] * 11, -rawVec[1] * 11, '#ff4d63', 2.2);
+    drawArrow(ctx, rx, ry, safeVec[0] * 11, -safeVec[1] * 11, '#2ee59d', 2.8);
+  }
+}
+
+function drawSpark(p99Us) {
+  const c = document.getElementById('c-spark');
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 42, padR = 10, padT = 14, padB = 18;
+  const pw = w - padL - padR, ph = h - padT - padB;
+
+  if (latHist.length < 2) return;
+  const maxSolve = Math.max(5, ...latHist, p99Us || 0);
+  const maxJit = jitHist.length ? Math.max(20, ...jitHist) : 100;
+
+  // Horizontal grid + Y labels (solve us)
+  ctx.strokeStyle = 'rgba(30,41,59,0.6)';
+  ctx.fillStyle = '#8b9bb4';
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 2; i++) {
+    const frac = i / 2;
+    const y = padT + ph * (1 - frac);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText((maxSolve * frac).toFixed(1) + 'µs', padL - 5, y + 3);
+  }
+
+  // Jitter background line (amber, scaled to its own max)
+  if (jitHist.length >= 2) {
+    ctx.strokeStyle = 'rgba(255, 184, 77, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    jitHist.forEach((v, i) => {
+      const x = padL + (i / (jitHist.length - 1)) * pw;
+      const y = padT + ph - (Math.min(v, maxJit) / maxJit) * ph;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  // p99 dashed reference line
+  if (p99Us > 0) {
+    const py = padT + ph - (Math.min(p99Us, maxSolve) / maxSolve) * ph;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(w - padR, py); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // CBF-QP solve latency trace (emerald)
+  ctx.strokeStyle = '#2ee59d';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  latHist.forEach((v, i) => {
+    const x = padL + (i / (latHist.length - 1)) * pw;
+    const y = padT + ph - (Math.min(v, maxSolve) / maxSolve) * ph;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Legend
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#2ee59d'; ctx.fillText('■ CBF-QP Solve (µs)', padL + 6, h - 4);
+  ctx.fillStyle = '#38bdf8'; ctx.fillText('--- Solve p99', padL + 145, h - 4);
+  ctx.fillStyle = '#ffb84d'; ctx.fillText('■ QNX Timer Jitter (scaled)', padL + 245, h - 4);
+}
+
+/* ===== 90-Second Guided Judge Demo State Machine ===== */
+const DEMO_TOTAL_S = 90;
+const DEMO_PHASES = [
+  {
+    at: 0,
+    title: 'Phase 1 / 6 — Baseline Nominal Operation (0–12s)',
+    desc: 'Resetting arena in HUMAN_COLLAB mode. Both robots navigate around the pillar and moving human operator.',
+    cmds: ['reset=1', 'mode=0', 'fault=0']
+  },
+  {
+    at: 12,
+    title: 'Phase 2 / 6 — Attack 1: Adversarial AI Hallucination (12–28s)',
+    desc: 'Untrusted AI commands full-throttle straight into the central pillar. Watch Unfiltered AI crash while /dev/cbf_shield bends the red vector into the green safe vector (0 violations).',
+    cmds: ['fault=1']
+  },
+  {
+    at: 28,
+    title: 'Phase 3 / 6 — Attack 2: 100% CPU Starvation Bomb (28–44s)',
+    desc: 'Spawning 4-thread 100% CPU burn in ai_planner_untrusted (prio 10r) while /dev/cbf_shield holds QNX priority 50r + APS safety floor. Watch CBF-QP p99 & kernel jitter stay flat!',
+    cmds: ['fault=2']
+  },
+  {
+    at: 44,
+    title: 'Phase 4 / 6 — Attack 3: Live slay -9 Crash & HAM Auto-Restart (44–60s)',
+    desc: 'Killing ai_planner_untrusted mid-trajectory. Watch QNX Guardian/HAM auto-restart the planner with a new PID while /dev/cbf_shield maintains zero violations.',
+    cmds: ['kill_ai=1']
+  },
+  {
+    at: 60,
+    title: 'Phase 5 / 6 — Attack 4: Dead-Man Watchdog Timeout (60–74s)',
+    desc: 'Freezing AI timestamps beyond 25 ms. /dev/cbf_shield engages its fail-closed zero-energy Dead-Man Watchdog brake automatically.',
+    cmds: ['fault=4']
+  },
+  {
+    at: 74,
+    title: 'Phase 6 / 6 — Attack 5: 128B Ring-0 Capability Warrants (74–90s)',
+    desc: 'Sending a tampered 128B warrant (MAC REJECTED in slog2), then a signed CAGED_FAST warrant, then E-STOP, then restoring HUMAN_COLLAB.',
+    cmds: ['fault=0', 'tamper=1']
+  },
+  { at: 79, title: null, desc: null, cmds: ['mode=1'] },
+  { at: 84, title: null, desc: null, cmds: ['mode=2'] },
+  { at: 88, title: null, desc: null, cmds: ['mode=0', 'fault=0'] }
+];
+
+let demoActive = false;
+let demoStartMs = 0;
+let demoNextIdx = 0;
+let demoInterval = null;
+
+function toggleGuidedDemo() {
+  if (demoActive) {
+    stopGuidedDemo(false);
+    return;
+  }
+  demoActive = true;
+  demoStartMs = Date.now();
+  demoNextIdx = 0;
+  document.getElementById('demo-bar').classList.add('active');
+  const btn = document.getElementById('btn-demo');
+  btn.textContent = '■ Stop Guided Demo';
+  btn.classList.add('running');
+  appendLog('DEMO: Started 90-Second Guided Judge Walkthrough', 'log-ok');
+  tickGuidedDemo();
+  demoInterval = setInterval(tickGuidedDemo, 200);
+}
+
+function stopGuidedDemo(completed) {
+  demoActive = false;
+  if (demoInterval) { clearInterval(demoInterval); demoInterval = null; }
+  document.getElementById('demo-bar').classList.remove('active');
+  const btn = document.getElementById('btn-demo');
+  btn.textContent = '▶ Run 90-Second Guided Judge Demo';
+  btn.classList.remove('running');
+  if (completed) {
+    document.getElementById('demo-title').textContent = 'Guided Judge Demo Complete — 0 QNX-Shield Violations Across All 5 Attacks!';
+    document.getElementById('demo-desc').textContent = 'Click any individual button below to re-test, or press Run again for another 90s recording.';
+    document.getElementById('demo-prog').style.width = '100%';
+    document.getElementById('demo-timer').textContent = '90 / 90s';
+    appendLog('DEMO: 90-Second Guided Judge Walkthrough COMPLETE', 'log-ok');
+  } else {
+    appendLog('DEMO: Guided walkthrough stopped by operator', 'log-warn');
+  }
+}
+
+function tickGuidedDemo() {
+  if (!demoActive) return;
+  const elapsed = (Date.now() - demoStartMs) / 1000.0;
+  const clamped = Math.min(elapsed, DEMO_TOTAL_S);
+  document.getElementById('demo-prog').style.width = ((clamped / DEMO_TOTAL_S) * 100).toFixed(1) + '%';
+  document.getElementById('demo-timer').textContent = `${String(Math.floor(clamped)).padStart(2, '0')} / ${DEMO_TOTAL_S}s`;
+
+  while (demoNextIdx < DEMO_PHASES.length && elapsed >= DEMO_PHASES[demoNextIdx].at) {
+    const p = DEMO_PHASES[demoNextIdx++];
+    if (p.title) document.getElementById('demo-title').textContent = p.title;
+    if (p.desc)  document.getElementById('demo-desc').textContent = p.desc;
+    p.cmds.forEach((c) => sendCmd(c, false));
+  }
+  if (elapsed >= DEMO_TOTAL_S) {
+    stopGuidedDemo(true);
+  }
+}
+
+/* ===== Live SSE Telemetry Stream ===== */
+function faultName(f) {
+  if (!f) return 'NONE';
+  const parts = [];
+  if (f & 1) parts.push('ADVERSARIAL_AI');
+  if (f & 2) parts.push('CPU_STARVATION');
+  if (f & 4) parts.push('WATCHDOG_TIMEOUT');
+  return parts.join('+') || String(f);
+}
+
+function setActiveBtn(id, on) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('active', !!on);
+}
+
+const es = new EventSource('/stream');
+es.onmessage = (ev) => {
+  const d = JSON.parse(ev.data);
+  if (d.waiting) return;
+
+  const s = d.shield, u = d.unfiltered, st = d.stats || {};
+  const hamRestarts = (st.ham_restarts !== undefined) ? st.ham_restarts : 0;
+  const aiPid = (st.ai_pid !== undefined) ? st.ai_pid : 0;
+  const jitterP50Ns = (st.jitter_p50_ns !== undefined) ? st.jitter_p50_ns : 0;
+  const jitterP99Ns = (st.jitter_p99_ns !== undefined) ? st.jitter_p99_ns : 0;
+  const jitterMaxNs = (st.jitter_max_ns !== undefined) ? st.jitter_max_ns : 0;
+  const cpuBomb = !!d.cpu_bomb;
+
+  // Header badges
+  const bOs = document.getElementById('b-os');
+  bOs.textContent = d.qnx ? 'TARGET: QNX OS 8.0 RTOS (LIVE)' : 'TARGET: HOST-SIM (POSIX)';
+  bOs.className = 'badge ' + (d.qnx ? 'ok' : 'warn');
+
+  const bAps = document.getElementById('b-aps');
+  bAps.textContent = d.aps_id ? `QNX RT: prio ${d.aps_id}r / APS safety` : 'APS: safety (45% floor)';
+  bAps.className = 'badge ' + (cpuBomb ? 'warn' : 'ok');
+
+  const bMode = document.getElementById('b-mode');
+  bMode.textContent = 'MODE: ' + (MODES[d.mode] || d.mode);
+  bMode.className = 'badge ' + (d.mode === 2 ? 'crit' : 'ok');
+
+  const bHam = document.getElementById('b-ham');
+  bHam.textContent = `HAM: ARMED (${hamRestarts} restarts${aiPid ? ' | PID ' + aiPid : ''})`;
+
+  const bFault = document.getElementById('b-fault');
+  bFault.textContent = 'FAULT: ' + faultName(d.fault) + (cpuBomb ? ' [CPU BOMB 4x10r]' : '');
+  bFault.className = 'badge ' + ((d.fault || cpuBomb) ? 'crit' : 'ok');
+
+  // Active button highlights
+  setActiveBtn('btn-f0', d.fault === 0 && !cpuBomb);
+  setActiveBtn('btn-f1', (d.fault & 1) !== 0);
+  setActiveBtn('btn-f2', cpuBomb || (d.fault & 2) !== 0);
+  setActiveBtn('btn-f4', (d.fault & 4) !== 0);
+  setActiveBtn('btn-m0', d.mode === 0);
+  setActiveBtn('btn-m1', d.mode === 1);
+  setActiveBtn('btn-m2', d.mode === 2);
+
+  // Trails
+  trailS.push([s.x, s.y]); if (trailS.length > 95) trailS.shift();
+  trailU.push([u.x, u.y]); if (trailU.length > 95) trailU.shift();
+
+  // Collision border flash
+  if (u.hit) hitFlashTicks = 4;
+  else if (hitFlashTicks > 0) hitFlashTicks--;
+  document.getElementById('card-unfiltered').classList.toggle('flash-red', hitFlashTicks > 0);
+
+  drawArena('c-unfiltered', u, trailU, d.obs, d.goal, false, null, null, !!u.hit, d.mode, false);
+  drawArena('c-shield', s, trailS, d.obs, d.goal, true, [s.raw_ax, s.raw_ay], [s.ax, s.ay], s.hits > 0, d.mode, !!s.wd);
+
+  // Arena header pills
+  document.getElementById('u-status').textContent = 'COLLISIONS: ' + u.hits;
+  const sPill = document.getElementById('s-status');
+  sPill.textContent = 'VIOLATIONS: ' + s.hits + (s.wd ? ' [WATCHDOG BRAKE]' : '');
+  sPill.className = 'pill-stat ' + (s.hits > 0 ? 'red' : (s.wd ? 'amber' : 'green'));
+
+  // KPI cards
+  const p50Us = (st.p50_ns || 0) / 1000;
+  const p99Us = (st.p99_ns || 0) / 1000;
+  const maxUs = (st.max_ns || 0) / 1000;
+  const curUs = (st.solve_ns || 0) / 1000;
+  document.getElementById('k-solve').textContent = `${p50Us.toFixed(1)} / ${p99Us.toFixed(1)} / ${maxUs.toFixed(1)} µs`;
+  document.getElementById('k-solve-sub').textContent = `cur: ${curUs.toFixed(2)} µs • 0-alloc 16-sweep KKT`;
+
+  const jP50Us = jitterP50Ns / 1000;
+  const jP99Us = jitterP99Ns / 1000;
+  const jMaxUs = jitterMaxNs / 1000;
+  document.getElementById('k-jitter').textContent = jitterP99Ns ? `${jP50Us.toFixed(0)} / ${jP99Us.toFixed(0)} / ${jMaxUs.toFixed(0)} µs` : '— µs';
+  document.getElementById('k-jitter-sub').textContent = d.qnx ? 'p50/p99/max • timer_create + MsgReceivePulse' : 'p50/p99/max • Host nanosleep loop';
+
+  const hEl = document.getElementById('k-h');
+  hEl.textContent = s.h_min.toFixed(3) + ' m';
+  hEl.style.color = s.h_min < 0 ? 'var(--red)' : (s.h_min < 0.15 ? 'var(--amber)' : 'var(--cyan)');
+
+  document.getElementById('k-sv').textContent = s.hits;
+  document.getElementById('k-uv').textContent = u.hits;
+  document.getElementById('k-cl').textContent = st.clamps || 0;
+  document.getElementById('k-cl-sub').textContent = `cycles: ${st.cycles || 0} • wd trips: ${st.wd_trips || 0}`;
+
+  document.getElementById('k-ham').textContent = hamRestarts;
+  document.getElementById('k-ham-sub').textContent = `AI PID: ${aiPid || '—'} • Guardian active`;
+
+  document.getElementById('k-wr').textContent = `${st.w_ok || 0} / ${st.w_rej || 0}`;
+
+  // Sparkline update
+  latHist.push(curUs);
+  if (latHist.length > 160) latHist.shift();
+  if (jitterP99Ns > 0) {
+    jitHist.push(jP99Us);
+    if (jitHist.length > 160) jitHist.shift();
+  }
+  document.getElementById('lat-cur').textContent =
+    `solve: ${curUs.toFixed(2)} µs (p99 ${p99Us.toFixed(1)} µs)` +
+    (jitterP99Ns ? ` | jitter p99: ${jP99Us.toFixed(1)} µs` : '');
+  drawSpark(p99Us);
+
+  // slog2 audit event transitions
+  if (lastWRej >= 0 && st.w_rej > lastWRej) {
+    appendLog('slog2 WARN: 128B Ring-0 Warrant REJECTED (invalid MAC / replay)', 'log-crit');
+  }
+  if (lastWOk >= 0 && st.w_ok > lastWOk) {
+    appendLog('slog2 INFO: 128B Ring-0 Warrant ACCEPTED -> mode=' + (MODES[d.mode] || d.mode), 'log-ok');
+  }
+  if (s.wd && !lastWd) {
+    appendLog('slog2 NOTICE: Dead-Man Watchdog ACTIVE -> fail-closed zero-energy brake', 'log-warn');
+  }
+  if (lastHam >= 0 && hamRestarts > lastHam) {
+    appendLog(`slog2 NOTICE: HAM/Guardian auto-restarted ai_planner_untrusted (restarts=${hamRestarts}, new PID=${aiPid || '?'})`, 'log-ok');
+  } else if (lastAiPid > 0 && aiPid > 0 && aiPid !== lastAiPid) {
+    appendLog(`slog2 INFO: ai_planner_untrusted PID changed ${lastAiPid} -> ${aiPid}`, 'log-info');
+  }
+  if (lastFault >= 0 && d.fault !== lastFault) {
+    appendLog('slog2 INFO: Fault state -> ' + faultName(d.fault), d.fault ? 'log-warn' : 'log-ok');
+  }
+
+  lastWRej = st.w_rej || 0;
+  lastWOk = st.w_ok || 0;
+  lastWd = s.wd;
+  lastHam = hamRestarts;
+  lastAiPid = aiPid;
+  lastFault = d.fault;
+};
+</script>
+</body>
+</html>

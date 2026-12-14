@@ -1,0 +1,22 @@
+# QNX Software Center installer & build artifacts
+qsc_installer/
+build/
+
+# Python caches & logs
+__pycache__/
+*.py[cod]
+*.log
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Lean 4 build caches (keep source proofs/*.lean)
+proofs/.lake/
+*.olean
+*.ilean
+*.trace
