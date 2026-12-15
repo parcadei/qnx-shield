@@ -14,6 +14,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "cbf_qp_core.h"
+#include "../src/manual_control.h"
 
 #include <assert.h>
 #include <math.h>
@@ -925,9 +926,128 @@ static void test_drone_drop(void) {
     printf("[PASS] drone falling debris: closest clearance %.3f m\n", closest);
 }
 
+static void test_manual_rover(void) {
+    const double dt = .005;
+    for (int turn = -1; turn <= 1; ++turn) {
+        for (int surface = 0; surface < 3; ++surface) {
+            double grip = 12 * (surface == 0 ? 1 : surface == 1 ? .40 : .65);
+            driver_t d = {0};
+            pilot_input_t keys = {.turn = turn};
+            double vx = 0, vy = 0, ax, ay, speed = 0;
+            for (int k = 0; k < 100; ++k) {
+                rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+                assert(d.yaw_rate == 0 && ax == 0 && ay == 0);
+            }
+            if (turn) assert(turn*d.delta > .5);
+            keys.throttle = 1;
+            for (int k = 0; k < 400; ++k) {
+                double prev = speed;
+                rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+                assert(hypot(ax, ay) <= grip + 1e-8);
+                assert(fabs(d.yaw_rate - prev*tan(d.delta)/1.8) < 1e-6);
+                vx += dt*ax; vy += dt*ay;
+                align_rover(&d, vx, vy);
+                speed = hypot(vx, vy);
+                assert(speed >= prev - 1e-8 && speed <= SHIELD_ROAD_SPEED + 1e-8);
+                assert(fabs(vx*cos(d.heading) - vy*sin(d.heading)) < 1e-7);
+            }
+            assert(speed > (surface ? 6 : 14));
+            keys = (pilot_input_t){0};
+            for (int k = 0; k < 100; ++k) {
+                rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+                vx += dt*ax; vy += dt*ay;
+                align_rover(&d, vx, vy);
+            }
+            assert(fabs(d.delta) < .001 && hypot(vx,vy) < speed && hypot(vx,vy) > speed/2);
+            keys.throttle = -1;
+            int stopped = 0;
+            for (int k = 0; k < 800; ++k) {
+                rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+                vx += dt*ax; vy += dt*ay;
+                align_rover(&d, vx, vy);
+                if (hypot(vx,vy) < .001) stopped = 1;
+            }
+            assert(stopped && vx*sin(d.heading)+vy*cos(d.heading) < -5);
+            keys.turn = 1;
+            rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+            assert(d.yaw_rate < 0);
+        }
+    }
+    puts("[PASS] Rover lock, grip, coasting, braking and reverse steering");
+}
+
+static void test_road_warrant(void) {
+    cbf_shield_ctx_t ctx;
+    cbf_shield_init(&ctx, 1, 2);
+    shield_warrant_128b_t w = {.nonce = 1, .max_speed_mps = SHIELD_ROAD_SPEED,
+        .max_accel_mps2 = 12, .safety_margin_m = .35, .cbf_gamma = 2.2};
+    memcpy(w.policy_label, SHIELD_ROAD_LABEL, sizeof(SHIELD_ROAD_LABEL));
+    cbf_warrant_sign(&w, 1, 2);
+    assert(cbf_warrant_apply(&ctx, &w, 1) == 0);
+    assert(ctx.max_speed_mps == SHIELD_COLLAB_SPEED && ctx.flight_speed_mps == 0);
+    shield_filter_io_t io = {0};
+    shield_cmd_reply_t rep;
+    io.state.x = -22.5;
+    io.state.vx = SHIELD_COLLAB_SPEED;
+    io.cmd.ax = 10;
+    cbf_shield_filter(&ctx, &io, 0, &rep);
+    assert(rep.ax_safe <= 0);
+    io.vehicle_mode = SHIELD_VEHICLE_BICYCLE;
+    double peak = 0;
+    for (int k = 0; k < 2200; ++k) {
+        io.friction_mu = k < 360 ? 1 : .4;
+        cbf_shield_filter(&ctx, &io, 0, &rep);
+        io.state.vx += .005*rep.ax_safe;
+        io.state.x += .005*io.state.vx;
+        peak = fmax(peak, io.state.vx);
+        assert(io.state.x < SHIELD_ARENA_HALF_X - SHIELD_ROBOT_RADIUS);
+        assert(fabs(rep.ax_safe) <= 12*io.friction_mu + 1e-6);
+    }
+    assert(peak > 14.9 && peak <= SHIELD_ROAD_SPEED && fabs(io.state.vx) < .01);
+    w.nonce++;
+    w.max_speed_mps = SHIELD_ROAD_SPEED + .01;
+    cbf_warrant_sign(&w, 1, 2);
+    assert(cbf_warrant_apply(&ctx, &w, 1) == -7);
+    w.max_speed_mps = SHIELD_COLLAB_SPEED;
+    memset(w.policy_label, 0, sizeof(w.policy_label));
+    cbf_warrant_sign(&w, 1, 2);
+    assert(cbf_warrant_apply(&ctx, &w, 1) == 0 && ctx.road_speed_mps == 0);
+    puts("[PASS] signed road-only ceiling, full-throttle dry-to-wet wall stop");
+}
+
+static void test_manual_drone(void) {
+    driver_t d = {0};
+    pilot_input_t keys = {.turn = 1};
+    double vx = 0, vy = 0, ax, ay, az;
+    drone_input(&d, keys, .005, 0, 0, 3, 0, &ax, &ay, &az);
+    assert(d.heading > 0 && ax == 0 && ay == 0);
+    keys.throttle = 1;
+    for (int k = 0; k < 400; ++k) {
+        drone_input(&d, keys, .005, vx, vy, 3, 0, &ax, &ay, &az);
+        assert(hypot(ax, ay) <= SHIELD_FLIGHT_ACCEL + 1e-8);
+        vx += ax*.005; vy += ay*.005;
+    }
+    assert(vx*sin(d.heading) + vy*cos(d.heading) > 14);
+    assert(fabs(vx*cos(d.heading) - vy*sin(d.heading)) < .1);
+    keys = (pilot_input_t){.throttle = -1};
+    for (int k = 0; k < 450; ++k) {
+        drone_input(&d, keys, .005, vx, vy, 3, 0, &ax, &ay, &az);
+        vx += ax*.005; vy += ay*.005;
+    }
+    assert(vx*sin(d.heading)+vy*cos(d.heading) < -14);
+    d = (driver_t){0};
+    keys = (pilot_input_t){.strafe = 1, .move = 1, .lift = 1};
+    drone_input(&d, keys, .005, 0, 11, 3, 0, &ax, &ay, &az);
+    assert(ax > 0 && ay < 0 && az == SHIELD_CLIMB_ACCEL);
+    puts("[PASS] Drone hover yaw, banked acceleration, reversal and vector thrust");
+}
+
 int main(void) {
     uint64_t t0 = now_mono_ns();
     test_warrants();
+    test_manual_rover();
+    test_manual_drone();
+    test_road_warrant();
     test_adversarial_head_to_head(1.0, 0);
     test_watchdog_and_nan();
     test_active_sidestep_and_pincer_lookahead();

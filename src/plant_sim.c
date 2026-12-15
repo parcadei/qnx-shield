@@ -12,11 +12,14 @@
  *   "fault=4" (Watchdog/Kill AI), "mode=0" (HUMAN_COLLAB warrant), "mode=1" (CAGED_FAST warrant),
  *   "mode=2" (ESTOP warrant), "tamper=1" (Send tampered 128B warrant -> proves MAC rejection!),
  *   "dyn=0|1" (Toggle static vs dynamic moving obstacle swarm),
+ *   "pilot=throttle,turn,move,strafe,lift" (unit axes), "pilot=off",
  *   "vehicle=0|1", "drive=ax,ay[,az]", "spawn=x,y,vx,vy", "drop=1|auto|x,y",
+ *   Prefix vehicle/scenario/reset with "free:" to respawn in neutral.
  *   "scenario=0..5" (Switch between 6 canonical showcase scenarios), "reset=1" (Reset both robots)
  */
 #define _DEFAULT_SOURCE
 #include "cbf_qp_core.h"
+#include "manual_control.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -624,6 +627,19 @@ static char *append_metric(char *out, double value, unsigned scale) {
     return out;
 }
 
+/* Bounded pose fields; avoid floating-point printf in the 100 Hz path. */
+static void driver_pose(char *out, const driver_t *d) {
+    const char *keys[] = {"\"heading\":", ",\"steer\":", ",\"yaw_rate\":"};
+    const double values[] = {d->heading, d->delta, d->yaw_rate};
+    for (int i = 0; i < 3; ++i) {
+        size_t len = strlen(keys[i]);
+        memcpy(out, keys[i], len);
+        out = append_metric(out + len, values[i], 1000000);
+    }
+    *out++ = ',';
+    *out = '\0';
+}
+
 static void sort_u64(uint64_t *a, uint32_t n) {
     for (uint32_t i = 1; i < n; ++i) {
         uint64_t key = a[i];
@@ -778,6 +794,11 @@ static void apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
         memset(w.policy_label, 0, sizeof(w.policy_label));
         memcpy(w.policy_label, SHIELD_FLIGHT_LABEL, sizeof(SHIELD_FLIGHT_LABEL));
     }
+    if (!veh && mode != SHIELD_MODE_ESTOP && g_scenario != 5) {
+        w.max_speed_mps = SHIELD_ROAD_SPEED;
+        memset(w.policy_label, 0, sizeof(w.policy_label));
+        memcpy(w.policy_label, SHIELD_ROAD_LABEL, sizeof(SHIELD_ROAD_LABEL));
+    }
     cbf_warrant_sign(&w, SHIELD_KEY_LO, SHIELD_KEY_HI);
     if (tamper) w.policy_label[0] ^= 0xFF;
     int rc = ipc_send_warrant(fd, &w);
@@ -912,7 +933,10 @@ int main(int argc, char **argv) {
     double u_bounce_x = 0.0, u_bounce_y = 0.0, u_imp_pending = 0.0;
     sim_drop_t drops[SHIELD_MAX_DROPS] = {0};
     double drive_ax = 0.0, drive_ay = 0.0;
-    uint64_t drive_until_ns = 0;
+    uint64_t drive_until_ns = 0, input_until_ns = 0;
+    int piloting = 0;
+    pilot_input_t input = {0};
+    driver_t shield_driver = {0}, shadow_driver = {0};
     uint32_t dynamic_ticks = 0;
     uint32_t active_mode = SHIELD_MODE_HUMAN_COLLAB;
     shield_stats_t boot;
@@ -962,8 +986,9 @@ int main(int argc, char **argv) {
     uint64_t ham_restarts = 0;
     int      ai_pid = 0;
     uint64_t kill_wd_until_ns = 0;
-#ifndef __QNX__
     uint64_t next_tick = now_mono_ns();
+#ifdef __QNX__
+    unsigned pending_steps = 0;
 #endif
 
     printf("[plant_sim] ONLINE -> streaming telemetry to %s:%d (ctrl UDP :%d)\n",
@@ -976,11 +1001,24 @@ int main(int argc, char **argv) {
     uint32_t stats_seq = 0;
     while (!g_stop) {
 #ifdef __QNX__
-        /* Block deterministically on QNX microkernel timer pulse */
-        struct _pulse pulse;
-        if (MsgReceivePulse(timer_chid, &pulse, sizeof(pulse), NULL) == -1) {
-            if (errno == EINTR) continue;
-            break;
+        /* QEMU can coalesce pulses during a host scheduling gap. For FREE,
+         * account for elapsed periods once, not once per delivered pulse.
+         * Bound catch-up to 60 ms per wake. Each substep still samples input,
+         * checks the watchdog and gets a fresh synchronous Shield reply. */
+        if (!pending_steps) {
+            struct _pulse pulse;
+            if (MsgReceivePulse(timer_chid, &pulse, sizeof(pulse), NULL) == -1) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            uint64_t wake = now_mono_ns();
+            if (!piloting) next_tick = wake;
+            if (wake + SHIELD_PERIOD_NS/4 < next_tick) continue;
+            uint64_t missed = wake > next_tick ? (wake - next_tick)/SHIELD_PERIOD_NS : 0;
+            pending_steps = missed < 12 ? (unsigned)missed : 11;
+            next_tick += (missed + 1)*SHIELD_PERIOD_NS;
+        } else {
+            --pending_steps;
         }
 #endif
         uint64_t tick_ns = now_mono_ns();
@@ -1000,13 +1038,35 @@ int main(int argc, char **argv) {
             if (shield_gates[i].cooldown) --shield_gates[i].cooldown;
         }
         driving = tick_ns < drive_until_ns;
+        if (tick_ns >= input_until_ns) input = (pilot_input_t){0};
         char cbuf[2048];
         ssize_t cn;
         while ((cn = recv(rx_sock, cbuf, sizeof(cbuf) - 1, 0)) > 0) {
             cbuf[cn] = '\0';
-            double v[4] = {0};
-            if (strncmp(cbuf, "drive=", 6) == 0 &&
+            int free_reset = strncmp(cbuf, "free:", 5) == 0;
+            if (free_reset) memmove(cbuf, cbuf + 5, (size_t)cn + 1 - 5);
+            double v[5] = {0};
+            if (strcmp(cbuf, "pilot=off") == 0) {
+                driving = piloting = 0;
+                drive_until_ns = 0;
+            } else if (strncmp(cbuf, "pilot=", 6) == 0 && parse_vector(cbuf + 6, v, 5)) {
+                if (!piloting) {
+                    /* Take over on the current course, facing down the long
+                     * straight after a reset. Neither side follows the other's
+                     * heading after a deflection or collision. */
+                    shield_driver = (driver_t){.heading = hypot(svx, svy) > .1 ? atan2(svx, svy) : atan2(1, 0)};
+                    shadow_driver = (driver_t){.heading = hypot(uvx, uvy) > .1 ? atan2(uvx, uvy) : atan2(1, 0)};
+                    queue_event(ev_buf, "MANUAL DRIVE override");
+                }
+                for (int i = 0; i < 5; ++i) v[i] = clamp_axis(v[i], 1);
+                input = (pilot_input_t){v[0], v[1], v[2], v[3], v[4]};
+                /* Lost key-up: go neutral well before the FREE lease ends. */
+                input_until_ns = tick_ns + 450000000ULL;
+                drive_until_ns = tick_ns + 3000000000ULL;
+                driving = piloting = 1;
+            } else if (strncmp(cbuf, "drive=", 6) == 0 &&
                 (parse_vector(cbuf + 6, v, 2) || parse_vector(cbuf + 6, v, 3))) {
+                piloting = 0;
                 drive_ax = clamp_axis(v[0], veh ? SHIELD_FLIGHT_ACCEL : 8.0);
                 drive_ay = clamp_axis(v[1], veh ? SHIELD_FLIGHT_ACCEL : 8.0);
                 drive_az = veh ? clamp_axis(v[2], SHIELD_CLIMB_ACCEL) : 0;
@@ -1093,8 +1153,10 @@ int main(int argc, char **argv) {
                 svz = uvz = drive_az = 0;
                 u_bounce_pending = s_in_contact = 0;
                 u_imp_pending = 0.0;
-                driving = 0;
-                drive_until_ns = 0;
+                driving = piloting = free_reset;
+                drive_until_ns = free_reset ? tick_ns + 3000000000ULL : 0;
+                input = (pilot_input_t){0};
+                shield_driver = shadow_driver = (driver_t){.heading = atan2(1, 0)};
                 dynamic_ticks = 0;
                 arena_start = seq;
                 memset(capture, 0, sizeof(capture));
@@ -1118,6 +1180,10 @@ int main(int argc, char **argv) {
                 fflush(stdout);
             }
         }
+
+        /* Inspect queued renewals before forgetting the cockpit bearing.
+         * A paused VM may resume in reverse with an entire lease queued. */
+        if (!driving) piloting = 0;
 
         /* Advance waypoint when QNX-Shield robot reaches goal */
         const double *goal = route[wp_idx];
@@ -1143,10 +1209,16 @@ int main(int argc, char **argv) {
         const int attack = (g_fault_flags & FAULT_ADVERSARIAL_AI) != 0;
         double tx = attack ? obs[0].x : gx, ty = attack ? obs[0].y : gy;
         double speed = veh ? SHIELD_FLIGHT_SPEED : active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
+        if (piloting && !veh && g_scenario != 5) speed = SHIELD_ROAD_SPEED;
         double tz = veh ? (attack ? obs_z[0] : goal[2]) : 0;
-        double raw_ax, raw_ay, raw_az;
+        double raw_ax, raw_ay, raw_az = 0;
         int release = driving && !drive_ax && !drive_ay && !drive_az;
-        drive_command(veh, driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
+        if (piloting && veh)
+            drone_input(&shield_driver, input, dt, svx, svy, sz, svz, &raw_ax, &raw_ay, &raw_az);
+        else if (piloting)
+            rover_input(&shield_driver, input, dt, svx, svy, wx, wy, actuator_limit(active_mode, 0)*mu,
+                        &raw_ax, &raw_ay);
+        else drive_command(veh, driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
                       tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay,
                       drive_az, svz, tz - sz, &raw_az);
 
@@ -1175,6 +1247,7 @@ int main(int argc, char **argv) {
             memcpy(io.obs_z, obs_z, sizeof(obs_z));
             if (g_dyn_obs) memcpy(io.obs_vz, obs_vz, sizeof(obs_vz));
         }
+        if (piloting && !veh) io.vehicle_mode = SHIELD_VEHICLE_BICYCLE;
         io.gantries = 1;
         io.n_obstacles = (uint32_t)n_obs;
         memcpy(io.obstacles, obs, sizeof(shield_obstacle_t) * (size_t)n_obs);
@@ -1239,9 +1312,14 @@ int main(int argc, char **argv) {
         sz  += svz * dt;
 
         /* Integrate Unfiltered AI shadow robot */
+        double u_ax = 0, u_ay = 0, u_az = 0;
         if (u_hp > 0.0) {
-            double u_ax, u_ay, u_az;
-            drive_command(veh, driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
+            if (piloting && veh)
+                drone_input(&shadow_driver, input, dt, uvx, uvy, uz, uvz, &u_ax, &u_ay, &u_az);
+            else if (piloting)
+                rover_input(&shadow_driver, input, dt, uvx, uvy, uwx, uwy, actuator_limit(rep.mode, 0)*mu,
+                            &u_ax, &u_ay);
+            else drive_command(veh, driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
                           tx - ux, ty - uy, speed, seq, &u_ax, &u_ay,
                           drive_az, uvz, tz - uz, &u_az);
             if (veh) {
@@ -1346,6 +1424,10 @@ int main(int argc, char **argv) {
             if (fabs(sx) > SHIELD_ARENA_HALF_X - SHIELD_ROBOT_RADIUS || fabs(sy) > SHIELD_ARENA_HALF_Y - SHIELD_ROBOT_RADIUS)
                 s_imp = fmax(s_imp, fmax(0.6, hypot(svx, svy)));
         }
+        if (piloting && !veh) {
+            align_rover(&shield_driver, svx, svy);
+            align_rover(&shadow_driver, uvx, uvy);
+        }
         if (s_imp > 0.0 && !s_in_contact) {
             ++shield_hits;
             s_hp = fmax(0.0, s_hp - fmax(4.0, 5.5 * s_imp));
@@ -1448,17 +1530,22 @@ int main(int argc, char **argv) {
             char bounce_json[64] = "null";
             if (u_bounce_pending)
                 snprintf(bounce_json, sizeof(bounce_json), "[%.3f,%.3f]", u_bounce_x, u_bounce_y);
+            char shield_pose[100] = "", shadow_pose[100] = "";
+            if (piloting) {
+                driver_pose(shield_pose, &shield_driver);
+                driver_pose(shadow_pose, &shadow_driver);
+            }
             char jbuf[4096];
             int jlen = snprintf(
                 jbuf, sizeof(jbuf),
-                "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
+                "{\"seq\":%u,\"t\":%.3f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
                 "\"veh\":%d,\"manual\":%d,\"cond\":%d,\"mu\":%.2f,\"wx\":%.3f,\"wy\":%.3f,\"wz\":%.3f,"
                 "\"epoch\":%u,\"goal\":[%.3f,%.3f,%.3f],\"posts\":4,"
                 "\"capture\":[%.4f,%.4f,%.4f],\"captureRadius\":%.3f,"
-                "\"shield\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
+                "\"shield\":{%s\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"z\":%.3f,\"vz\":%.3f,\"az\":%.3f,\"raw_az\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
-                "\"unfiltered\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"z\":%.3f,\"vz\":%.3f,\"hit\":%d,\"hits\":%u},"
+                "\"unfiltered\":{%s\"ax\":%.3f,\"ay\":%.3f,\"az\":%.3f,\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"z\":%.3f,\"vz\":%.3f,\"hit\":%d,\"hits\":%u},"
                 "\"obs\":%s,\"drops\":%s,\"u_hp\":%.2f,\"s_hp\":%.2f,\"u_imp\":%.3f,"
                 "\"u_bounce\":%s,\"ev\":\"%s\","
                 "\"stats\":{\"cycles\":%llu,\"clamps\":%llu,\"violations\":%llu,\"wd_trips\":%llu,"
@@ -1478,10 +1565,10 @@ int main(int argc, char **argv) {
                 veh, driving, cond, mu, wx, wy, wz,
                 arena_start, gx, gy, veh ? goal[2] : 0.0,
                 capture[0], capture[1], capture[2], veh ? SHIELD_CAPTURE_RADIUS : 1.0,
-                sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
+                shield_pose, sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 sz, svz, rep.safe_az, raw_az,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,
-                ux, uy, uvx, uvy, uz, uvz, u_bounce_pending, unfiltered_hits,
+                shadow_pose, u_ax, u_ay, u_az, ux, uy, uvx, uvy, uz, uvz, u_bounce_pending, unfiltered_hits,
                 obs_json, drops_json, u_hp, s_hp, u_imp_pending, bounce_json, ev_buf,
                 (unsigned long long)st.total_cycles,
                 (unsigned long long)st.total_clamps,

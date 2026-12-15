@@ -175,10 +175,12 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
                          ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
     int flight = w->requested_mode != SHIELD_MODE_ESTOP &&
                  !memcmp(w->policy_label, SHIELD_FLIGHT_LABEL, sizeof(SHIELD_FLIGHT_LABEL));
+    int road = w->requested_mode != SHIELD_MODE_ESTOP &&
+               !memcmp(w->policy_label, SHIELD_ROAD_LABEL, sizeof(SHIELD_ROAD_LABEL));
     /* Physical sanity & finiteness bounds on warrant parameters (blocks IEEE-754 NaN bypass) */
     if (!isfinite(w->max_speed_mps) || !isfinite(w->max_accel_mps2) ||
         !isfinite(w->safety_margin_m) || !isfinite(w->cbf_gamma) ||
-        w->max_speed_mps <= 0.0 || w->max_speed_mps > (flight ? SHIELD_FLIGHT_SPEED : speed_limit) ||
+        w->max_speed_mps <= 0.0 || w->max_speed_mps > (flight ? SHIELD_FLIGHT_SPEED : road ? SHIELD_ROAD_SPEED : speed_limit) ||
         w->max_accel_mps2 <= 0.0 || w->max_accel_mps2 > 15.0 ||
         w->safety_margin_m < 0.05 || w->safety_margin_m > 2.0 ||
         w->cbf_gamma <= 0.0 || w->cbf_gamma > 20.0) {
@@ -187,6 +189,7 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
     }
 
     ctx->mode = (shield_mode_t)w->requested_mode;
+    ctx->road_speed_mps = road ? w->max_speed_mps : 0;
     ctx->flight_speed_mps = flight ? w->max_speed_mps : 0;
     ctx->max_speed_mps = fmin(speed_limit, w->max_speed_mps);
     ctx->max_accel_mps2 = w->max_accel_mps2;
@@ -284,7 +287,7 @@ static void solve_cbf_qp_dykstra(
  * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(DROP_STEPS * n_obs)).
  */
 static double rollout_min_clearance(
-    const cbf_shield_ctx_t *ctx,
+    const cbf_shield_ctx_t *ctx, double vmax,
     double px, double py,
     double vx, double vy,
     double ux, double uy,
@@ -318,7 +321,6 @@ static double rollout_min_clearance(
     uint32_t worst_obs = 0u;
     double worst_obs_clear = 1e9;
     const double dt = LOOKAHEAD_DT;
-    const double vmax = ctx->max_speed_mps;
 
     /* Extend only airborne rollouts through the full ballistic horizon. */
     int steps = n_active_drops ? DROP_STEPS : LOOKAHEAD_STEPS;
@@ -944,6 +946,10 @@ void cbf_shield_filter(
         return;
     }
 
+    /* Use exactly the same signed ceiling for projection and prediction.
+     * Legacy, autonomous and unknown frames retain the ordinary mode cap. */
+    const double vmax = io->vehicle_mode == SHIELD_VEHICLE_BICYCLE && ctx->road_speed_mps > 0
+                        ? ctx->road_speed_mps : ctx->max_speed_mps;
     const double a_brake = 0.85 * ctx->max_accel_mps2;
     const double eff_mu = (io->friction_mu > 0.0) ? fmin(fmax(io->friction_mu, 0.2), 1.0) : 1.0;
     const double eff_a_max = ctx->max_accel_mps2 * eff_mu;
@@ -1048,7 +1054,7 @@ void cbf_shield_filter(
     double v_sq = vx * vx + vy * vy;
     if (v_sq > 1e-6 && m < MAX_CONSTRAINTS) {
         double v_norm = sqrt(v_sq);
-        double h_v = ctx->max_speed_mps - v_norm;
+        double h_v = vmax - v_norm;
         hs[m].ax  = -vx / v_norm;
         hs[m].ay  = -vy / v_norm;
         hs[m].rhs = -6.0 * h_v - (hs[m].ax * wind_ax + hs[m].ay * wind_ay);
@@ -1272,7 +1278,7 @@ void cbf_shield_filter(
         uint32_t threat_idx = 0u;
         double base_obs_clear = 1e9;
         double base_clear = rollout_min_clearance(
-            ctx, px, py, vx, vy, u_safe_x, u_safe_y, wind_ax, wind_ay, io->obstacles, n_obs,
+            ctx, vmax, px, py, vx, vy, u_safe_x, u_safe_y, wind_ax, wind_ay, io->obstacles, n_obs,
             impacts, n_active_drops, &threat_idx, &base_obs_clear
         );
         double obs_thresh = (n_closing >= 2 || (n_closing >= 1 && n_confining_walls >= 1))
@@ -1351,7 +1357,7 @@ void cbf_shield_filter(
                 if (c_viol > 1e-3) continue;
 
                 double c_clear = rollout_min_clearance(
-                    ctx, px, py, vx, vy, cx, cy, wind_ax, wind_ay, io->obstacles, n_obs,
+                    ctx, vmax, px, py, vx, vy, cx, cy, wind_ax, wind_ay, io->obstacles, n_obs,
                     impacts, n_active_drops, NULL, NULL
                 );
                 if (k == 8 && c_clear >= eff_margin) {
@@ -1380,7 +1386,7 @@ void cbf_shield_filter(
                     double lx = u_safe_x, ly = u_safe_y;
                     for (int step = 0; step < 5; ++step) {
                         double mx = (lx + x) * 0.5, my = (ly + y) * 0.5;
-                        double gap = rollout_min_clearance(ctx, px, py, vx, vy, mx, my,
+                        double gap = rollout_min_clearance(ctx, vmax, px, py, vx, vy, mx, my,
                             wind_ax, wind_ay, io->obstacles, n_obs, impacts, n_active_drops,
                             NULL, NULL);
                         if (gap >= eff_margin) { x = mx; y = my; }

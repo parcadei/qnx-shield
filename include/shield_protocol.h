@@ -60,6 +60,9 @@ static inline double shield_gate_axis(int i, double y, double z,
 #define SHIELD_VEHICLE_ROVER    0u
 #define SHIELD_VEHICLE_DRONE    1u
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
+#define SHIELD_VEHICLE_BICYCLE  2u    /* manual Rover, signed road policy only */
+#define SHIELD_ROAD_LABEL       "ROVER_FREE"
+#define SHIELD_ROAD_SPEED       15.0
 #define SHIELD_FLIGHT_SPEED     15.0
 #define SHIELD_FLIGHT_ACCEL     15.0
 #define SHIELD_CLIMB_ACCEL      12.0
@@ -74,8 +77,8 @@ static inline double shield_gate_axis(int i, double y, double z,
 
 /* Safety operating envelopes (mode switches require a valid 128-byte Ring-0 Warrant) */
 typedef enum {
-    SHIELD_MODE_HUMAN_COLLAB = 0,  /* Collaborative warrant: 6 m/s, wide safety margin */
-    SHIELD_MODE_CAGED_FAST   = 1,  /* Caged warrant: 9 m/s, tighter safety margin     */
+    SHIELD_MODE_HUMAN_COLLAB = 0,  /* Collaborative warrant: 8 m/s, wide safety margin */
+    SHIELD_MODE_CAGED_FAST   = 1,  /* Caged warrant: 12 m/s, tighter safety margin     */
     SHIELD_MODE_ESTOP        = 2   /* Hard zero-energy braking regardless of AI command   */
 } shield_mode_t;
 

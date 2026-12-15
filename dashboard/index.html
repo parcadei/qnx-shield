@@ -555,6 +555,49 @@
         margin-right: 3px;
         white-space: nowrap;
       }
+      #drive output {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-left: 4px;
+        font: 700 11px var(--mono);
+        color: var(--mint);
+        min-width: 88px;
+      }
+      .speedMeter {
+        display: inline-block;
+        width: 38px;
+        height: 6px;
+        border-radius: 99px;
+        background: #9ec0e026;
+        overflow: hidden;
+        flex: none;
+      }
+      .speedMeter i {
+        display: block;
+        height: 100%;
+        width: 0%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #43d9ff, var(--mint));
+        transition: width 0.08s linear;
+      }
+      .hudSpeedBar {
+        width: 100%;
+        height: 4px;
+        border-radius: 99px;
+        background: #9ec0e020;
+        overflow: hidden;
+        margin: -2px 0 4px;
+      }
+      .hudSpeedBar i {
+        display: block;
+        height: 100%;
+        width: 0%;
+        border-radius: inherit;
+        transition: width 0.08s linear;
+      }
+      #kernel .hudSpeedBar i { background: linear-gradient(90deg, #ff9966, var(--gold)); }
+      #shieldKernel .hudSpeedBar i { background: linear-gradient(90deg, #43d9ff, var(--mint)); }
       #drive kbd {
         cursor: pointer;
         padding: 3px;
@@ -1355,6 +1398,7 @@
         <path id="jitter" stroke="var(--gold)" />
       </svg>
       <div class="readout">CBF: BYPASSED <b id="rawSpeed">— m/s</b></div>
+      <div class="hudSpeedBar" aria-hidden="true"><i id="rawSpeedBar"></i></div>
       <div class="readout">WARRANT: NONE <b id="impacts">— IMPACTS</b></div>
     </aside>
     <aside id="shieldKernel" class="wing glass kernelCard" hidden>
@@ -1366,6 +1410,7 @@
       </svg>
       <div class="readout">CBF CLAMPS <b id="clampCount">—</b></div>
       <div class="readout"><span id="warrant">WARRANT: —</span><b id="shieldSpeed">— m/s</b></div>
+      <div class="hudSpeedBar" aria-hidden="true"><i id="shieldSpeedBar"></i></div>
       <div id="ham">HAM PID — · — Restarts</div>
       <div class="micro">slog2 · EVENT FEED</div>
       <div id="feed" role="log"></div>
@@ -1391,7 +1436,7 @@
           <kbd title="Accelerate">W</kbd><kbd title="Brake / reverse">S</kbd>
           <kbd class="keyPair" title="Turn left">A</kbd><kbd title="Turn right">D</kbd>
           <kbd class="flight keyPair" title="Rise">Q</kbd><kbd class="flight" title="Descend">E</kbd>
-          <output class="flight" id="driveSpeed">— m/s</output>
+          <output title="Live speed (0–15 m/s)"><span class="speedMeter" aria-hidden="true"><i id="driveSpeedBar"></i></span><span id="driveSpeed">0.0 m/s</span></output>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -1846,7 +1891,7 @@
           master.connect(audio.destination);
           hum = audio.createOscillator();
           humGain = audio.createGain();
-          humGain.gain.value = 0.012;
+          humGain.gain.value = 0;
           hum.frequency.value = 84;
           hum.connect(humGain).connect(master);
           hum.start();
@@ -1947,10 +1992,17 @@
         rrPeak = max(rrPeak, num(stats.rr_ns) / 1000);
         if (historyUS.length && performance.now() - lastChart < 85) return;
         lastChart = performance.now();
-        const speed = (r) => hypot(r.vx, r.vy, sim.veh ? num(r.vz) : 0).toFixed(1) + ' m/s';
-        $('#driveSpeed').textContent = speed(driverSide() ? sim.shield : sim.unfiltered);
-        $('#shieldSpeed').textContent = speed(sim.shield);
-        $('#rawSpeed').textContent = speed(sim.unfiltered);
+        const speedMag = (r) => hypot(r.vx, r.vy, sim.veh ? num(r.vz) : 0);
+        const pct = (v) => clamp((v / 15) * 100, 0, 100).toFixed(1) + '%';
+        const drvV = speedMag(driverSide() ? sim.shield : sim.unfiltered);
+        const shV = speedMag(sim.shield);
+        const rawV = speedMag(sim.unfiltered);
+        $('#driveSpeed').textContent = drvV.toFixed(1) + ' m/s';
+        $('#driveSpeedBar').style.width = pct(drvV);
+        $('#shieldSpeed').textContent = shV.toFixed(1) + ' m/s';
+        $('#shieldSpeedBar').style.width = pct(shV);
+        $('#rawSpeed').textContent = rawV.toFixed(1) + ' m/s';
+        $('#rawSpeedBar').style.width = pct(rawV);
         $('#impacts').textContent = num(sim.unfiltered.hits) + ' IMPACTS';
         $('#clampCount').textContent = num(stats.clamps);
         $('#warrant').textContent = 'WARRANT: ' + (stats.w_ok > 0 ? 'VERIFIED' : '—');
@@ -1992,7 +2044,7 @@
         });
         held.clear();
         driveChanged = false;
-        airSpeed = steering = throttle = 0;
+        pilot = neutral();
         drive = flying ? [0, 0, 0] : [0, 0];
         all('#drive kbd').forEach((k) => k.classList.remove('on'));
         for (const rig of rigs) {
@@ -2081,7 +2133,10 @@
       function roverData(input, old) {
         const r = { ...old, ...input };
         for (const k of ['x', 'y', 'vx', 'vy', 'ax', 'ay', 'hits', 'clamped']) r[k] = num(r[k], num(old[k]));
-        if (r.heading != null) r.heading = num(r.heading, num(old.heading));
+        // Do not inherit cockpit angles on the transition back to AUTO.
+        r.heading = Number.isFinite(input.heading) ? input.heading : null;
+        r.steer = num(input.steer);
+        r.yaw_rate = num(input.yaw_rate);
         return r;
       }
       function normalizeDrop(d) {
@@ -2338,6 +2393,8 @@
           if (b.heading != null) {
             const h = num(a.heading, b.heading);
             pose.heading = h + wrapAngle(b.heading - h) * f;
+            pose.steer = lerp(num(a.steer), b.steer, f);
+            pose.yaw_rate = lerp(num(a.yaw_rate), b.yaw_rate, f);
           }
           return pose;
         }
@@ -2428,6 +2485,8 @@
         };
         for (const k of ['wx', 'wy', 'mu']) sim[k] = num(sim[k], k === 'mu' ? 1 : 0);
         if (changed) syncVehicle();
+        drive = d.manual ? [num(s.raw_ax), num(s.raw_ay)] : [0, 0];
+        if (veh) drive.push(d.manual ? num(s.raw_az) : 0);
         recordPose(sim, lastPacket);
         updateTactical(lastPacket);
         const bounce = d.u_bounce,
@@ -2486,8 +2545,8 @@
         for (const message of messages) logEvent(message);
         prevEvent = ev;
         if (audio) {
-          hum.frequency.setTargetAtTime(s.clamped ? 146 : 84, audio.currentTime, 0.045);
-          humGain.gain.setTargetAtTime(s.clamped ? 0.084 : 0.012, audio.currentTime, 0.06);
+          // Keep continuous hum muted (event-triggered chimes & impacts only).
+          humGain.gain.setTargetAtTime(0, audio.currentTime, 0.04);
         }
         if (first) logEvent(changed && fresh ? (veh ? 'Drone selected' : 'Rover selected') : 'Telemetry connected', 'var(--mint)');
         if (!fresh || old.qnx !== sim.qnx || old.manual !== sim.manual) connection();
@@ -3651,7 +3710,6 @@ void main(){
         fx: new Batch(),
         yaw: 0.96,
         turnRate: 0,
-        previousSpeed: 0,
         spin: 0,
         steer: 0,
         reverse: false,
@@ -4254,9 +4312,9 @@ void main(){
           rig.altitude = r.z;
           rig.snap = false;
         }
-        if (free && !dead) {
-          rig.turnRate += (steering * manualYawRate - rig.turnRate) * (1 - exp(-dt * 16));
-          rig.yaw += rig.turnRate * dt;
+        if (r.heading != null && !dead) {
+          rig.turnRate = r.yaw_rate;
+          rig.yaw += wrapAngle(r.heading - rig.yaw);
         } else if (!dead && !sim.manual) {
           const turn = authority * clamp(wrapAngle(course - rig.yaw) * 5, -2.5, 2.5);
           rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 12));
@@ -4412,32 +4470,35 @@ void main(){
           rig.acquired = true;
           rig.spin = rig.steer = rig.pitch = rig.roll = rig.flare = 0;
           rig.turnRate = 0;
-          rig.previousSpeed = speed;
           rig.camera = null;
           rig.snap = false;
         }
-        const longitudinal = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
-        // Keep the nose independent of impact velocity, including while
-        // coasting to a stop during the plant's manual brake lease.
-        const manual = free || sim.manual === 1;
-        if (!manual && speed > .4 && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
-        const gear = manual ? Math.sign(longitudinal) : rig.reverse ? -1 : 1;
-        const target = r.heading ?? (course + (rig.reverse ? PI : 0));
-        const turn = manual ? steering * manualYawRate
-          : authority * clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2);
-        rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
-        const yawRate = rig.turnRate;
-        rig.yaw += yawRate * dt;
-
-        const ease = 1 - exp(-dt * 10);
-        const wheelbase = hq ? hq.rover.wheelFL.pivot[2] * 2 * hq.roverScale : .836 * visualScale;
-        const axle = manual ? steering * 0.49 : atan2(yawRate * wheelbase * gear, max(speed, 0.65));
-        rig.steer += (clamp(axle, -0.5, 0.5) - rig.steer) * ease;
+        const manual = r.heading != null;
+        if (manual) {
+          // Heading, front axle and velocity share one interpolation clock.
+          rig.yaw += wrapAngle(r.heading - rig.yaw);
+          rig.turnRate = r.yaw_rate;
+          rig.steer = r.steer;
+        } else {
+          const along = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
+          if (speed > .4 && abs(along) > speed * .72) rig.reverse = along < 0;
+          const target = course + (rig.reverse ? PI : 0);
+          const turn = authority * clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2);
+          rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
+          rig.yaw += rig.turnRate * dt;
+          const wheelbase = hq ? hq.rover.wheelFL.pivot[2] * 2 * hq.roverScale : .836 * visualScale;
+          const axle = atan2(rig.turnRate * wheelbase * (rig.reverse ? -1 : 1), max(speed, .65));
+          rig.steer += (clamp(axle, -.5, .5) - rig.steer) * (1 - exp(-dt * 10));
+        }
+        const fx = sin(rig.yaw), fy = cos(rig.yaw);
+        const longitudinal = r.vx * fx + r.vy * fy;
         rig.spin = (rig.spin + longitudinal * dt / (0.223 * (hq?.roverScale ?? visualScale))) % TAU;
-        const acceleration = (speed - rig.previousSpeed) / max(0.001, dt);
-        rig.previousSpeed = speed;
-        rig.roll += (clamp(yawRate * longitudinal * 0.009, -0.054, 0.054) - rig.roll) * ease;
-        rig.pitch += (clamp(-acceleration * gear * 0.005, -0.034, 0.045) - rig.pitch) * ease;
+        // Use delivered acceleration, not frame-to-frame speed differences
+        // (which depend on QEMU scheduling and invert at gear changes).
+        const ax = num(r.ax) + num(sim.wx), ay = num(r.ay) + num(sim.wy);
+        const ease = r.stalled ? 0 : 1 - exp(-dt * 10);
+        rig.roll += (clamp((ax * fy - ay * fx) * .008, -.054, .054) - rig.roll) * ease;
+        rig.pitch += (clamp(-(ax * fx + ay * fy) * .004, -.034, .045) - rig.pitch) * ease;
         rig.flare += ((r.clamped ? 1 : 0) - rig.flare) * ease;
       }
       function rover(rig, r, side, t) {
@@ -5651,13 +5712,6 @@ void main(){
             steerRover(rigs[0], pose.unfiltered, 0, dt);
             steerRover(rigs[1], pose.shield, 1, dt);
           }
-          // A single world-space command drives both sides. Ease the other nose
-          // into alignment if their courses diverged before taking control.
-          if (free) {
-            const side = driverSide(), other = rigs[1 - side];
-            if ((side ? sim.u_hp : sim.s_hp) > 0)
-              other.yaw += wrapAngle(rigs[side].yaw - other.yaw) * (1 - exp(-dt * 8));
-          }
           if (sides.length === 1) {
             const hidden = rigs[1 - sides[0]];
             hidden.camera = null;
@@ -5686,15 +5740,14 @@ void main(){
         try {
           if (data.reset || data.scenario != null || data.vehicle != null) {
             resetGoals();
-            // The bridge forwards drive last, renewing FREE in the same reset packet batch.
-            if (free) data = { ...data, drive: [0, 0, 0] };
+            if (free) data = { ...data, pilot: neutral() };
           }
           if (offline) throw Error();
           const response = await fetch('/api/cmd', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
-            signal: data.drive ? AbortSignal.timeout(300) : undefined,
+            signal: data.pilot ? AbortSignal.timeout(300) : undefined,
             keepalive: true,
           });
           if (!response.ok) throw Error();
@@ -5716,60 +5769,27 @@ void main(){
         select('#weather', i);
         command({ cond: i });
       }
-      // Both simulations receive one world vector. In SPLIT, drive from the shield cockpit.
+      // Only send normalized axes. The 200 Hz plant owns both vehicles'
+      // heading and acceleration, independent of render and HTTP cadence.
       const driverSide = () => viewport === 2 ? 0 : 1;
-      const manualYawRate = 2.2;
-      let airSpeed = 0, steering = 0, throttle = 0, lastDrive = -Infinity;
+      const neutral = () => [0, 0, 0, 0, 0];
+      let pilot = neutral(), lastDrive = -Infinity;
       function setFree(enabled) {
         if (enabled === free) return;
         free = enabled;
         select('#control', +free);
-        if (free) sendDrive();
-        else releaseKeys(); // Brake if moving, then let the plant lease expire.
-      }
-      function driveLimit() {
-        return min(8, (sim.scen === 5 ? 7.2 : 12) * sim.mu);
+        if (!free && held.size) releaseKeys();
+        else sendDrive();
       }
       let sendingDrive = false, driveChanged = false;
       async function sendDrive() {
-        // One in flight; recompute from current keys, never replay old vectors.
         if (sendingDrive) {
           driveChanged = true;
           return;
         }
         sendingDrive = true;
-        const now = performance.now(), dt = clamp((now - lastDrive) / 1000, 0, .15);
-        lastDrive = now;
-        const side = driverSide(), yaw = rigs[side].yaw;
-        // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
-        const fx = sin(yaw), fz = cos(yaw);
-        if (!held.size) drive = [0, 0, 0];
-        else if (sim.veh === 1) {
-          const r = side ? sim.shield : sim.unfiltered;
-          const climb = Number(held.has('q') || held.has('Q')) - Number(held.has('e') || held.has('E'));
-          const strafe = Number(held.has('arrowleft')) - Number(held.has('arrowright'));
-          const move = Number(held.has('arrowup')) - Number(held.has('arrowdown'));
-          // Ramp signed target velocity through zero. Arrows redirect that speed;
-          // from hover they start at a maneuvering pace.
-          airSpeed = clamp(airSpeed + throttle * dt * 16, -15, 15);
-          const pace = throttle ? abs(airSpeed) : max(6, hypot(r.vx, r.vy));
-          const norm = max(1, hypot(move, strafe));
-          const forward = move || strafe ? move * pace / norm : throttle ? airSpeed : 0;
-          const across = strafe * pace / norm;
-          const ax = 5 * (fx * forward + fz * across - r.vx);
-          const ay = 5 * (fz * forward - fx * across - r.vy);
-          const scale = 15 / max(15, hypot(ax, ay));
-          drive = [ax * scale, ay * scale, clamp(5 * (climb * 12 - num(r.vz)), -12, 12)];
-        } else {
-          const r = side ? sim.shield : sim.unfiltered;
-          const forward = r.vx * fx + r.vy * fz;
-          const slip = r.vx * fz - r.vy * fx;
-          const limit = driveLimit(), corner = limit * 0.9;
-          const lateral = clamp(forward * rigs[side].turnRate - slip * 5, -corner, corner);
-          const thrust = throttle * min(throttle * forward < 0 ? 7.5 : 6, sqrt(limit * limit - lateral * lateral));
-          drive = [fx * thrust + fz * lateral, fz * thrust - fx * lateral];
-        }
-        await command({ drive });
+        lastDrive = performance.now();
+        await command({ pilot: free ? pilot : 'off' });
         sendingDrive = false;
         if (driveChanged) {
           driveChanged = false;
@@ -5779,15 +5799,9 @@ void main(){
       function updateDrive() {
         const lit = Array.from(held, (k) => sim.veh ? k.toUpperCase() : keyMap[k] || k.toUpperCase());
         all('#drive kbd').forEach((k) => k.classList.toggle('on', lit.includes(k.textContent)));
-        steering = Number(lit.includes('A')) - Number(lit.includes('D'));
-        const input = Number(lit.includes('W')) - Number(lit.includes('S'));
-        if (sim.veh && input && !throttle) {
-          const side = driverSide(), yaw = rigs[side].yaw;
-          const r = side ? sim.shield : sim.unfiltered;
-          airSpeed = r.vx * sin(yaw) + r.vy * cos(yaw);
-          lastDrive = performance.now() - 50;
-        }
-        throttle = input;
+        const axis = (pos, neg) => Number(lit.includes(pos)) - Number(lit.includes(neg));
+        pilot = [axis('W', 'S'), axis('A', 'D'), axis('ARROWUP', 'ARROWDOWN'),
+          axis('ARROWLEFT', 'ARROWRIGHT'), axis('Q', 'E')];
         if (held.size && !free) setFree(true);
         else sendDrive();
       }
@@ -5798,7 +5812,7 @@ void main(){
         }
       }
       setInterval(() => {
-        if (free && !sendingDrive && (held.size || performance.now() - lastDrive >= 1450)) sendDrive();
+        if (free && !sendingDrive && performance.now() - lastDrive >= (held.size ? 80 : 1000)) sendDrive();
       }, 50);
       for (const k of all('#drive kbd')) {
         k.onpointerdown = (e) => {
@@ -5995,7 +6009,8 @@ void main(){
           ...statusGPU,
           camera,
           live: fresh,
-          drive: [...drive], free, goals: { ...goals },
+          drive: [...drive], pilot: [...pilot], free, goals: { ...goals },
+          pitch: rigs[driverSide()].pitch, roll: rigs[driverSide()].roll, steer: rigs[driverSide()].steer,
           yaw: rigs[driverSide()].yaw, chaseYaw: rigs[driverSide()].camera?.yaw,
           muted,
           demo: !!demoTimer,

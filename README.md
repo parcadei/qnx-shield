@@ -12,8 +12,9 @@
 
 Click **ROVER | DRONE** on the **60 m × 40 m × 36 m** proving ground. Steer toward a moving obstacle, then release the controls. Watch the live **Tactical Callout** and compare crash counters. The pill interprets telemetry rather than tracing the solver directly.
 
-- **Rover · DRY / WET / STORM.** Try Swarm, Pincer, Pop-Out, 3-Pursuer, Billiard and Chatter. Steering authority falls with traction; releasing the controls brakes each vehicle independently.
+- **Rover · DRY / WET / STORM.** Try Swarm, Pincer, Pop-Out, 3-Pursuer, Billiard and Chatter. Steer at rest to turn the wheels without rotating the car. Hold S to brake through a stop into reverse; release to coast. Wet pavement and storm winds reduce the available cornering and acceleration budget.
 - **Drone · CALM / WIND SHEAR / DOWNDRAFT.** Mission selections share an aerial patrol layout. The controller compensates for wind and limits the protected center to 0.5–34.25 m, reserving 1.75 m below the 36 m ceiling. Aerial debris starts at 45 m; ground runs retain the 9 m drop.
+- **FREE · M.** The browser sends five normalized axes (throttle, steering/yaw, forward arrow, strafe, climb). Each simulated vehicle evaluates the same input against its own velocity at 200 Hz. The [controller](src/manual_control.h) requests acceleration; only the Shield reply and environment advance the protected vehicle. The signed road profile permits up to 15 m/s in manual Rover frames, not AUTO or legacy world-vector commands (8 m/s collaborative, 12 m/s caged). Chatter retains its original envelope. Missing inputs go neutral after 450 ms; the manual lease expires after 3 s.
 - **AUTO · Twin gates.** Follow the diamonds through the 6.7 m gaps at x = ±12 m. Amber posts are solid; green arrows mark open space. The drone can pass beneath the 7.5 m lintel or fly over it. Four reserved posts supplement eight scenario slots. Rebuild and deploy both IPC peers together because the filter payload size changed.
 - **Minimal intervention.** The [solver](src/cbf_qp_core.c) prefers safe corrections close to the request. Drone looks ahead **0.60–1.00 s** at up to **15 m/s**; Rover uses **0.90 s** for multiple hazards and up to **1.40 s** for falling crates. The [plant](src/plant_sim.c) updates each 3D crate in O(1) time with fixed-capacity storage.
 - **Contact.** The unfiltered vehicle bounces with restitution 0.55. Slow contact suppresses rebound. At **0% integrity** it becomes a **Destroyed** wreck until reset.
@@ -111,7 +112,7 @@ With the QNX feed disconnected, run these from the project root. Host simulation
 
 ```bash
 make TARGET=host && make test
-node --test tests/test_dashboard.cjs
+node --test tests/test_dashboard.cjs tests/test_drone_controls.cjs tests/test_frame_parity.cjs
 ./build/host/cbf_shield_resmgr &
 ./build/host/plant_sim &
 python3 dashboard/server.py

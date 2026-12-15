@@ -120,6 +120,8 @@ def udp_listener() -> None:
 
 
 def _motion_command(key: str, value: object) -> str | None:
+    if key == "pilot" and value == "off":
+        return "pilot=off"
     if key == "drop" and value in (1, "auto", "1"):
         return "drop=1"
     if isinstance(value, str):
@@ -128,13 +130,15 @@ def _motion_command(key: str, value: object) -> str | None:
         fields = value
     else:
         return None
-    if len(fields) not in {"drive": (2, 3), "spawn": (4,), "drop": (2,)}[key]:
+    if len(fields) not in {"pilot": (5,), "drive": (2, 3), "spawn": (4,), "drop": (2,)}[key]:
         return None
     try:
         numbers = [float(v) for v in fields]
     except (ValueError, OverflowError):
         return None
     if not all(math.isfinite(n) for n in numbers):
+        return None
+    if key == "pilot" and any(abs(n) > 1 for n in numbers):
         return None
     return key + "=" + ",".join(f"{n:.3f}" for n in numbers)
 
@@ -320,8 +324,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         sent: list[str] = []
+        # Enter FREE atomically with a respawn. Separate UDP packets can
+        # straddle a tick and let AUTO accelerate before the neutral axes.
+        neutral = [0, 0, 0, 0, 0]
+        prefix = "free:" if data.get("pilot") == neutral and _motion_command("pilot", data["pilot"]) else ""
         if data.get("vehicle") in (0, 1, "0", "1") and not isinstance(data["vehicle"], bool):
-            msg = f"vehicle={int(data['vehicle'])}"
+            msg = f"{prefix}vehicle={int(data['vehicle'])}"
             _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
             sent.append(msg)
         if data.get("cond") in (0, 1, 2, "0", "1", "2") and not isinstance(data["cond"], bool):
@@ -332,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 val = int(data["scenario"])
                 if 0 <= val <= 5:
-                    msg = f"scenario={val}"
+                    msg = f"{prefix}scenario={val}"
                     _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
                     sent.append(msg)
             except (TypeError, ValueError):
@@ -350,11 +358,15 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     val = int(data[key])
                     msg = f"{key}={val}"
+                    if key == "reset":
+                        msg = prefix + msg
                     _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
                     sent.append(msg)
                 except (TypeError, ValueError):
                     pass
-        for key in ("drive", "spawn", "drop"):
+        for key in ("drive", "spawn", "drop", "pilot"):
+            if key == "pilot" and any(msg.startswith("free:") for msg in sent):
+                continue
             if key in data:
                 msg = _motion_command(key, data[key])
                 if msg:

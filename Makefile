@@ -57,7 +57,7 @@ $(OUT_DIR)/cbf_qp_core.o: src/cbf_qp_core.c include/cbf_qp_core.h include/shield
 $(OUT_DIR)/cbf_shield_resmgr: src/cbf_shield_resmgr.c $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
 	$(CC) $(CFLAGS) src/cbf_shield_resmgr.c $(OUT_DIR)/cbf_qp_core.o $(LDFLAGS) -o $@
 
-$(OUT_DIR)/plant_sim: src/plant_sim.c $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
+$(OUT_DIR)/plant_sim: src/plant_sim.c src/manual_control.h $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
 	$(CC) $(CFLAGS) src/plant_sim.c $(OUT_DIR)/cbf_qp_core.o $(LDFLAGS) -o $@
 
 $(OUT_DIR)/ai_planner_untrusted: src/ai_planner_untrusted.c | $(OUT_DIR)
@@ -69,7 +69,7 @@ $(OUT_DIR)/ham_guardian: src/ham_guardian.c | $(OUT_DIR)
 $(OUT_DIR)/qnx_shield_bench: src/qnx_shield_bench.c $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
 	$(CC) $(CFLAGS) src/qnx_shield_bench.c $(OUT_DIR)/cbf_qp_core.o $(LDFLAGS) -o $@
 
-$(OUT_DIR)/test_cbf_qp_core: tests/test_cbf_qp_core.c $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
+$(OUT_DIR)/test_cbf_qp_core: tests/test_cbf_qp_core.c src/manual_control.h $(OUT_DIR)/cbf_qp_core.o | $(OUT_DIR)
 	$(CC) $(CFLAGS) tests/test_cbf_qp_core.c $(OUT_DIR)/cbf_qp_core.o -lm -o $@
 
 test: $(OUT_DIR)/test_cbf_qp_core

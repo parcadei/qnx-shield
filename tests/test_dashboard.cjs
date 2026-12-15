@@ -158,3 +158,29 @@ test('Drone callout distinguishes downdraft trim from a floor correction', () =>
   assert.equal(ctx.flightAction(drone)[0], 'trim');
   assert.equal(ctx.flightAction({ ...drone, az: 3 })[0], 'floor');
 });
+
+test('Manual Rover follows confirmed heading through full lock, braking and reversal', () => {
+  const ctx = scene(0);
+  ctx.free = true;
+  ctx.hq = null;
+  ctx.visualScale = .25;
+  runInNewContext(section('function steerRover(', 'function rover('), ctx);
+  const rig = { snap: true, trail: [], lookahead: [] };
+  const pose = { vx: 0, vy: 0, ax: 0, ay: 0, heading: 0, steer: .52, yaw_rate: 0 };
+  const render = () => ctx.steerRover(rig, pose, 1, 1/60);
+  for (let i = 0; i < 60; i++) render();
+  assert.equal(rig.yaw, 0);
+  assert.equal(rig.steer, .52);
+  Object.assign(pose, { vy: 7, ay: 9, steer: 0 });
+  render();
+  assert(rig.pitch < 0); // local +Z rises
+  Object.assign(pose, { vy: 4, ay: -11, ax: 3 });
+  for (let i = 0; i < 20; i++) render();
+  assert(rig.pitch > 0 && rig.roll > 0);
+  Object.assign(pose, { vy: -2, heading: -.1, yaw_rate: -.5, steer: .3 });
+  render();
+  assert(Math.abs(rig.yaw + .1) < 1e-8);
+  // Re-rendering one guest sample cannot integrate extra yaw.
+  for (let i = 0; i < 20; i++) render();
+  assert(Math.abs(rig.yaw + .1) < 1e-8);
+});
