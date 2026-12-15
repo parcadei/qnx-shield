@@ -530,7 +530,7 @@
         background: #e04d481a;
       }
       #actions #demo,
-      #stop {
+      #tourNext {
         background: var(--mint);
         color: #072a22;
         border-color: #a3ffdb;
@@ -655,7 +655,6 @@
         background: var(--edge);
         margin: 0 3px;
       }
-      #caption,
       #notice,
       #vector {
         left: 50%;
@@ -665,11 +664,60 @@
         gap: 16px;
         max-width: 94vw;
       }
-      #caption small {
-        color: var(--mint);
+      #spotlight {
+        position: fixed;
+        z-index: 5;
+        pointer-events: none;
+        border: 2px solid var(--mint);
+        box-shadow: 0 0 0 1px #052329, 0 0 14px #44f5e459, inset 0 0 8px #48ffcf24;
       }
-      #stop {
-        height: 28px;
+      #spotlight::after {
+        content: "";
+        position: absolute;
+        inset: -5px;
+        border: 2px solid #60eeff;
+        border-radius: inherit;
+        animation: halo 1.8s ease-in-out infinite;
+      }
+      @keyframes halo { 0%, 100% { opacity: .08 } 50% { opacity: .55 } }
+      @media (prefers-reduced-motion: reduce) { #spotlight::after { display: none } }
+      #caption {
+        z-index: 6;
+        display: block;
+        width: min(294px, 100vw - 24px);
+        padding: 13px 15px;
+        border-color: #7cefdc80;
+        background: linear-gradient(120deg, #152e39f5, #09121eee 85%);
+        box-shadow: inset 0 1px #ffffff14, 0 10px 26px #01071066;
+      }
+      #caption::before {
+        content: "";
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        background: var(--mint);
+        left: var(--tip-x);
+        top: var(--tip-y);
+        transform: translate(-50%, -50%) rotate(var(--angle));
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+        pointer-events: none;
+      }
+      #caption small { color: var(--mint); letter-spacing: .08em; text-transform: uppercase; }
+      #tourTrack { flex: 1; height: 3px; background: #a5d9ef26; border-radius: 3px; }
+      #tourTrack i { display: block; height: 100%; background: linear-gradient(90deg, #48dafa, var(--mint)); transform-origin: left; }
+      #caption strong { display: block; font-size: 16px; margin: 9px 0 4px; }
+      #caption span { display: block; color: var(--ice); font-size: 13px; line-height: 1.38; }
+      #caption .row { gap: 10px; }
+      #caption nav { display: flex; gap: 5px; margin-top: 12px; }
+      #caption button { height: 30px; padding: 0 6px; flex: 1; border-color: var(--edge); }
+      #caption #tourPause { flex: 1.4; }
+      #caption #stop { border-color: transparent; color: #ffb5af; }
+      #caption button:disabled { opacity: .4; cursor: default; }
+      #tourNext:hover { background: #97ffd8; }
+      @media (max-height: 480px), (max-width: 320px) {
+        #caption { padding: 8px; }
+        #caption button { font-size: 11px; padding: 0 2px; }
+        #caption span { max-height: 20vh; overflow: auto; }
       }
       #notice {
         pointer-events: none;
@@ -1001,7 +1049,6 @@
           margin-bottom: 5px;
           padding-bottom: 5px;
         }
-        #caption,
         #notice {
           bottom: 120px;
           width: max-content;
@@ -1527,7 +1574,20 @@
     <div class="altimeter" id="shieldAlt"><b></b></div>
     <div id="vector" role="status" hidden>MANUAL CONTROL</div>
     <div id="notice" role="status" class="glass" hidden></div>
-    <div id="caption" class="glass" hidden><small></small><span></span><button id="stop">Stop</button></div>
+    <div id="spotlight" aria-hidden="true" hidden></div>
+    <section id="caption" class="glass" aria-label="Guided demo" hidden>
+      <div aria-live="polite" aria-atomic="true">
+        <div class="row"><small></small><div id="tourTrack" aria-hidden="true"><i></i></div></div>
+        <strong></strong>
+        <span></span>
+      </div>
+      <nav aria-label="Tour controls">
+        <button id="tourPrev">Prev</button>
+        <button id="tourNext">Next</button>
+        <button id="tourPause">Pause</button>
+        <button id="stop" aria-keyshortcuts="Escape">Stop</button>
+      </nav>
+    </section>
     <footer id="dock" class="glass">
       <div class="row" id="actions">
         <div id="drive" title="Rover: WASD / Arrows drive · Drone: Arrows move/strafe, A/D turn, Q/E rise/fall">
@@ -1721,6 +1781,7 @@
         $('#protected').hidden = !sides.includes(1);
       }
       function toggleZen() {
+        stopDemo();
         $('#restore').hidden = !document.body.classList.toggle('zen');
       }
       $('#restore').onclick = toggleZen;
@@ -1747,7 +1808,7 @@
         };
         for (const close of all('[data-close="' + key + '"]')) close.onclick = button.onclick;
       }
-      buttons('#cameras', cameras, (i) => setCamera(i), ['iso', 'chase', 'orbit']);
+      buttons('#cameras', cameras, (i) => !demoTimer && setCamera(i), ['iso', 'chase', 'orbit']);
       const briefings = [
         ['Two sweepers cut across the CLEAR PASSAGE lanes as six more patrols cross the deck.',
           'A 16-sweep HOCBF-QP uses 0.90 s of lookahead to steer through both gantries.'],
@@ -6155,7 +6216,8 @@ void main(){
         if (e.target.isContentEditable || e.target.matches?.('input, textarea, select')) return;
         const k = e.key.toLowerCase();
         const motion = keyMap[k] || (sim.veh === 1 && (k === 'q' || k === 'e'));
-        const cycle = k === 'tab' && !e.shiftKey;
+        if (k === ' ' && e.target.closest?.('#caption')) return;
+        const cycle = k === 'tab' && !e.shiftKey && !demoTimer;
         if (motion || cycle || k === ' ') e.preventDefault();
         if (e.repeat) return;
         if (/^[1-4]$/.test(k)) {
@@ -6258,66 +6320,182 @@ void main(){
         e.preventDefault();
         orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), sim.veh ? .34 : .89, 80);
       };
+      const tourObserver = new ResizeObserver(positionTour);
+      for (const node of all('#caption, #physics, .badge, .kernelCard, .kernelCard b, #dock, header, body'))
+        tourObserver.observe(node);
+      window.addEventListener('resize', positionTour);
+      document.addEventListener('scroll', positionTour, true);
       const tour = [
-        [0, '8-Obs Swarm · Compare both trajectories', 0, 1, 0],
-        [8, 'Poison AI · Watch the shield correct the command', null, null, null, { fault: 1 }],
-        [15, 'Pincer · Two converging hazards', 1, 1, 1],
-        [22, 'Overhead crate · Follow the impact reticle', null, 1, null, { drop: 1 }],
-        [30, 'Pop-Out · A late obstacle enters the lane', 2, 1, 0],
-        [37, 'CPU Bomb · Compare kernel timing', null, null, null, cpuLoad],
-        [45, '3-Pursuer · Test the storm response', 3, 1, 2],
-        [52, 'Kill AI · Watch for a HAM restart', null, null, null, { kill_ai: 1 }],
-        [60, 'Billiard · Inspect cross-traffic on wet pavement', 4, 1, 1],
-        [67, 'Forge Warrant · Watch the rejection counter', null, null, null, { tamper: 1 }],
-        [75, 'Chatter · Observe the braking response', 5, 1, 0],
-        [82, 'Final drop · Compare integrity and crashes', null, 1, null, { drop: 1 }],
+        { at: 0, title: '8-Obs Swarm', target: '#protected', scenario: 0, cond: 0,
+          text: 'Compare Unfiltered on the left with QNX-Shield threading the CLEAR PASSAGE gantries on the right.' },
+        { at: 8, title: 'Poison AI', target: '[data-attack="fault"]', action: { fault: 1 },
+          text: 'Watch the two paths diverge as the Shield clamps a malicious command in real time.' },
+        { at: 15, title: 'Pincer · WET', target: '#physics', scenario: 1, cond: 1,
+          text: 'Two hazards close in. At GRIP μ = 0.40, the Shield allows 2.5× the braking distance.' },
+        { at: 22, title: 'Overhead Crate', target: '#drop', action: { drop: 1 },
+          text: 'Follow the reticle. The Shield predicts the 3D impact from the crate’s ballistic trajectory.' },
+        { at: 30, title: 'Pop-Out', target: '#protected', scenario: 2, cond: 0,
+          text: 'A hazard appears at the gate exit. Watch the Shield clamp acceleration in under a millisecond.' },
+        { at: 37, title: 'CPU Bomb', target: '#kernel', action: cpuLoad,
+          text: 'Compare the jitter spikes on Unfiltered 10r with the flat filter latency trace on QNX-Shield 50f.' },
+        { at: 45, title: '3-Pursuer · STORM', target: '#weather', scenario: 3, cond: 2,
+          text: 'Crosswind gusts push both vehicles off course as three pursuers close in. Watch the escape path.' },
+        { at: 52, title: 'Kill AI', target: '#ham', action: { kill_ai: 1 },
+          text: 'Watch the PID change as QNX HAM restarts the AI. The Shield holds a controlled stop until recovery.' },
+        { at: 60, title: 'Billiard · WET', target: '#shieldSpeed', scenario: 4, cond: 1,
+          text: 'Watch speed fall before cross-traffic arrives. The Shield accounts for momentum on wet tarmac.' },
+        { at: 67, title: 'Forge Warrant', target: '#warrant', action: { tamper: 1 },
+          text: 'A constant-time MAC check rejects the forged 128 B warrant. Look for the rejection in slog2.' },
+        { at: 75, title: 'Chatter', target: '#clampCount', scenario: 5, cond: 0,
+          text: 'Watch the blocked count. A Wald SPRT detects repeated interventions so the Shield can damp chatter.' },
+        { at: 82, title: 'Final Drop · Proofs', target: '#toggleP', action: { drop: 1 },
+          text: '30 Lean 4 theorems. 16/16 mutants caught. All 14/14 QNX ELFs use 0 B of data/bss.' },
       ];
       const flightCaptions = [
-        'Aerial patrol · Compare both trajectories',
-        'Wind shear · Watch lateral drift',
-        'Calm air · Check the altitude scales',
-        'Downdraft · Watch the shield trim thrust',
-        'Wind shear · Compare cross-track motion',
-        'Chatter · Observe the reduced thrust limit',
+        'Compare the unfiltered flight path with QNX-Shield navigating the aerial patrol.',
+        'Watch the drone correct its lateral drift in wind shear.',
+        'Compare the altitude scales as the drones leave the gate in calm air.',
+        'Watch the Shield adjust thrust to counter the downdraft.',
+        'Compare cross-track motion as the drones encounter wind shear.',
+        'Watch the blocked count as the Shield reduces thrust to damp chatter.',
       ];
-      let demoTimer = null;
+      let demoTimer = null, step = 0, kernelWasOpen = false, stageBar;
+      function positionTour() {
+        if (!demoTimer) return;
+        const card = $('#caption'), ring = $('#spotlight');
+        let target = $(tour[step].target);
+        if (!target.getBoundingClientRect) return;
+        if (!target.getClientRects().length) {
+          if (target === physics) target = $('#weather');
+          else if (target.closest('.kernelCard') && !kernelOpen()) target = $('#toggleK');
+          else target = $('#views');
+        }
+        // The dock and the kernel readouts can scroll on compact displays.
+        const panel = target.closest('#shieldKernel, #dock');
+        if (panel) {
+          const bounds = panel.getBoundingClientRect(), box = target.getBoundingClientRect();
+          if (box.top < bounds.top || box.bottom > bounds.bottom || box.left < bounds.left || box.right > bounds.right)
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        const r = target.getBoundingClientRect();
+        const w = card.offsetWidth, h = card.offsetHeight, gap = 18, edge = 12;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const room = {
+          above: r.top - h, below: innerHeight - r.bottom - h,
+          left: r.left - w, right: innerWidth - r.right - w,
+        };
+        // Keep the split-screen driving lanes clear: prefer the nearest outer rail.
+        const outer = cx < innerWidth / 2 ? 'left' : 'right';
+        const vertical = cy < innerHeight / 2 ? 'below' : 'above';
+        const order = target.matches('.badge, #physics') ? [outer, vertical] :
+          target.matches('#shieldSpeed, #clampCount, #warrant') ? ['above', 'below'] : [vertical, outer];
+        const side = order.find(s => room[s] >= gap + edge) ||
+          Object.keys(room).sort((a, b) => room[b] - room[a])[0];
+        const horizontal = side === 'left' || side === 'right';
+        // Shift along the target edge, keeping the arrow inside its span.
+        let anchor = cx - w / 2;
+        if (target.matches('.badge, #physics, #weather'))
+          anchor = outer === 'left' ? r.left + 36 - w : r.right - 36;
+        if (target.id === 'drop') anchor = cx - 24;
+        const x = clamp(side === 'left' ? r.left - gap - w : side === 'right' ? r.right + gap :
+          anchor, edge, innerWidth - w - edge);
+        const y = clamp(side === 'above' ? r.top - gap - h : side === 'below' ? r.bottom + gap :
+          cy - h / 2, edge, innerHeight - h - edge);
+        Object.assign(ring.style, {
+          left: r.left - 5 + 'px', top: r.top - 5 + 'px',
+          width: r.width + 10 + 'px', height: r.height + 10 + 'px',
+          borderRadius: target === physics ? '24px' : r.height < 24 ? '7px' : '13px',
+        });
+        ring.hidden = false;
+        card.style.left = x + 'px';
+        card.style.top = y + 'px';
+        card.style.setProperty('--tip-x', horizontal ? (side === 'left' ? 'calc(100% + 6px)' : '-6px') : clamp(cx - x, 16, w - 16) + 'px');
+        card.style.setProperty('--tip-y', horizontal ? clamp(cy - y, 16, h - 16) + 'px' : (side === 'above' ? 'calc(100% + 6px)' : '-6px'));
+        card.style.setProperty('--angle', { below: 0, left: 90, above: 180, right: 270 }[side] + 'deg');
+      }
+      function kernelOpen() {
+        return $('#toggleK').getAttribute?.('aria-pressed') === 'true';
+      }
       function stopDemo() {
         if (!demoTimer) return;
         clearInterval(demoTimer);
         demoTimer = null;
-        $('#caption').hidden = true;
+        stageBar?.cancel();
+        $('#spotlight').hidden = $('#caption').hidden = true;
         $('#demo').disabled = false;
+        if (kernelOpen() !== kernelWasOpen) $('#toggleK').click();
         command({ fault: 0 });
         setCamera(1);
         setCond(0);
       }
       $('#demo').onclick = () => {
         if (demoTimer) return;
-        // The tour compares autonomous trajectories, even when launched from FREE.
         setFree(false);
         setViewport(0);
-        const start = performance.now();
-        let step = -1;
+        setCamera(1);
+        kernelWasOpen = kernelOpen();
         $('#demo').disabled = true;
         $('#caption').hidden = false;
         $('#notice').hidden = true;
-        function advance() {
-          const seconds = (performance.now() - start) / 1000;
-          if (seconds >= 90) return stopDemo();
-          $('#caption small').textContent = Math.ceil(90 - seconds) + 's';
-          if (step + 1 >= tour.length || seconds < tour[step + 1][0]) return;
-          const [, title, scenario, cam, cond, action] = tour[++step];
-          $('#caption span').textContent = sim.veh && scenario != null ? flightCaptions[scenario] : title;
-          if (scenario != null) {
-            select('#missions', scenario);
-            command({ scenario });
+        let started, duration, pausedAt = null;
+        function showStep(index, start = performance.now()) {
+          if (!tour[index]) return;
+          const back = index < step;
+          step = index;
+          const stage = tour[step];
+          started = start;
+          duration = ((tour[step + 1]?.at ?? 90) - stage.at) * 1000;
+          if (pausedAt !== null) pausedAt = start;
+          $('#caption small').textContent = 'Step ' + (step + 1) + ' / ' + tour.length;
+          $('#caption strong').textContent = sim.veh && stage.cond
+            ? stage.title.split(' · ')[0] + (stage.cond === 1 ? ' · Wind Shear' : ' · Downdraft')
+            : stage.title;
+          $('#caption span').textContent = (sim.veh && flightCaptions[stage.scenario]) || stage.text;
+          $('#tourPrev').disabled = !step;
+          $('#tourNext').disabled = step === tour.length - 1;
+          stageBar?.cancel();
+          stageBar = $('#tourTrack i').animate?.([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration, fill: 'both' });
+          if (stageBar) {
+            stageBar.currentTime = performance.now() - start;
+            if (pausedAt !== null) stageBar.pause();
           }
-          if (cam != null) setCamera(cam);
-          if (cond != null) setCond(cond);
-          if (action) command(action);
+          if (step >= 5 && !kernelOpen()) $('#toggleK').click();
+          if (back && step === 4 && !kernelWasOpen && kernelOpen()) $('#toggleK').click();
+          // Rebuild the preceding mission when seeking back to its one-shot action.
+          if (back) command({ fault: 0 });
+          const mission = stage.scenario != null ? stage : back ? tour[step - 1] : null;
+          if (mission) {
+            select('#missions', mission.scenario);
+            command({ scenario: mission.scenario });
+            setCond(mission.cond);
+          }
+          if (stage.action) command(stage.action);
+          positionTour();
         }
-        demoTimer = setInterval(advance, 150);
-        advance();
+        $('#tourPrev').onclick = () => showStep(step - 1);
+        $('#tourNext').onclick = () => showStep(step + 1);
+        const pause = $('#tourPause');
+        pause.textContent = 'Pause';
+        pause.onclick = () => {
+          const now = performance.now();
+          if (pausedAt === null) {
+            pausedAt = now;
+            stageBar.pause();
+            pause.textContent = 'Resume';
+          } else {
+            started += now - pausedAt;
+            pausedAt = null;
+            stageBar.play();
+            pause.textContent = 'Pause';
+          }
+        };
+        demoTimer = setInterval(() => {
+          if (pausedAt !== null || performance.now() < started + duration) return;
+          if (step === tour.length - 1) return stopDemo();
+          showStep(step + 1, started + duration);
+        }, 50);
+        step = 0;
+        showStep(0);
       };
       $('#stop').onclick = stopDemo;
       window.__QNX_DEBUG = {
