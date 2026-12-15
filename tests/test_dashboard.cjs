@@ -1,0 +1,115 @@
+// Run with node --test tests/test_dashboard.cjs. Exercise the dashboard's own
+// geometry and camera math without opening a GPU context or sending commands.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+
+const html = readFileSync(join(__dirname, '../dashboard/index.html'), 'utf8');
+function section(from, to) {
+  const start = html.indexOf(from), end = html.indexOf(to, start);
+  assert(start >= 0 && end > start, 'Missing dashboard section: ' + from);
+  return html.slice(start, end);
+}
+
+function scene(veh) {
+  const ctx = {
+    camera: 'CHASE', chaseOffset: { yaw: 0, pitch: 0 },
+    canvas: { height: 900 }, targets: { main: { w: 720 } }, sides: [1],
+    sim: { veh, wx: 0, wy: 0, wz: 0 },
+  };
+  runInNewContext([
+    section('const clamp =', 'const canvas ='),
+    section('const wrapAngle =', 'const tracks ='),
+    section('const add =', 'const steel ='),
+    section('function flightRibbon(', 'function steerRover('),
+    section('function viewMatrix(', 'const sunDir ='),
+    section('function axis(value)', 'function drawView('),
+  ].join('\n'), ctx);
+  return ctx;
+}
+
+test('0.6 m flight: ribbon stays on the ballistic path, tapers and stops at 600 ms', () => {
+  const ctx = scene(1);
+  const r = { x: 0, y: 0, z: 0.6, vx: 0, vy: 5, vz: 0, ax: 0, ay: 0, az: 0 };
+  function trace() {
+    const strip = [];
+    ctx.face = (a, b, c, d, material) => {
+      // Strip faces share both edges; chevron wings do not.
+      if (!strip.length || (a === strip.at(-1).b && d === strip.at(-1).c)) {
+        strip.push({ b, c, alpha: material[5] });
+      }
+    };
+    ctx.flightRibbon({ yaw: 0, altitude: r.z }, r, 0);
+    assert(strip.length > 1);
+    for (const [i, { b, c }] of strip.entries()) {
+      const t = 0.6 * (i + 1) / strip.length;
+      const expected = [r.x + 0.5 * r.ax * t*t, Math.max(0.5, r.z + 0.5 * r.az * t*t), 5 * t];
+      expected.forEach((value, j) => assert(Math.abs((b[j] + c[j]) / 2 - value) < 1e-8));
+    }
+    const tip = strip.at(-1);
+    assert.deepEqual(tip.b, tip.c);
+    assert.equal(tip.alpha, 0);
+  }
+  trace();
+  r.ax = 2;
+  r.az = -3;
+  trace();
+});
+
+for (const veh of [0, 1]) {
+  test((veh ? 'Drone' : 'Rover') + ' chase keeps focus through reversal, low orbit and recenter', () => {
+    const ctx = scene(veh), rig = { yaw: 0, altitude: 0.55 };
+    const r = { x: 0, y: 0, vy: 0, vz: 0 };
+    for (let i = 0; i < 660; i++) {
+      if (i === 150) ctx.chaseOffset = { yaw: 2.75, pitch: -0.98 };
+      if (i === 420) ctx.chaseOffset = { yaw: 0, pitch: 0 };
+      r.vx = Math.min(8, i * 0.2, Math.max(-8, 44 - 0.2 * i));
+      r.x += r.vx / 60 * (i < 200 ? 0.6 : 1); // QEMU clock catches up.
+      const view = ctx.cameraFor(rig, r, 1, i / 60, 1 / 60);
+      if (rig.camera) assert(Math.abs(view.yaw - rig.camera.yaw) < 0.1);
+      rig.camera = view;
+      assert(view.eye[1] >= 0.65);
+      const p = [r.x, veh ? rig.altitude : 0.35, r.y];
+      const depth = axis => p.reduce((s, x, j) => s + (x - view.eye[j]) * axis[j], 0);
+      assert(Math.abs(depth(view.right)) < 0.75 * depth(view.forward) * view.lens[0]);
+      assert(Math.abs(depth(view.up)) < 0.75 * depth(view.forward) * view.lens[1]);
+      if (i === 419) assert(Math.abs(view.yaw - Math.PI - 2.75) < 0.01);
+    }
+    assert(Math.abs(rig.camera.yaw - Math.PI) < 0.01);
+  });
+}
+
+test('hotbar labels, clicks and non-repeating shortcuts use the same simulator commands', () => {
+  const buttons = [...html.matchAll(/data-attack="(\w+)" aria-keyshortcuts="(\d)">.*?<kbd>(\d)<\/kbd>/g)]
+    .map(([, attack, key, badge]) => {
+      assert.equal(key, badge);
+      return { dataset: { attack }, key, click() { this.onclick(); } };
+    });
+  assert.deepEqual(buttons.map(b => b.key), ['1', '2', '3', '4']);
+  const sent = [], ctx = {
+    window: { addEventListener(_, fn) { ctx.press = fn; } },
+    dialog: {}, keyMap: {}, sim: {}, command(data) { sent.push({ ...data }); },
+    all: () => buttons, $: selector => buttons.find(b => selector.includes('"' + b.key + '"')),
+  };
+  runInNewContext(section('const cpuLoad =', "$('#respawn').onclick") +
+    section("window.addEventListener('keydown'", "window.addEventListener('keyup'"), ctx);
+  for (const b of buttons) {
+    const e = { key: b.key, target: {} };
+    ctx.press(e);
+    ctx.press({ ...e, repeat: true });
+    ctx.press({ ...e, ctrlKey: true });
+    ctx.press({ ...e, target: { matches: () => true } });
+  }
+  assert.deepEqual(sent, [{ fault: 1 }, { fault: 2 }, { kill_ai: 1 }, { tamper: 1 }]);
+});
+
+test('Drone callout distinguishes downdraft trim from a floor correction', () => {
+  const ctx = { sim: { wx: 0, wy: 0, wz: -2.5, cond: 2 }, conditions: ['', '', 'DOWNDRAFT'],
+    num: x => x || 0, hypot: Math.hypot, min: Math.min, floorZ: 0.5 };
+  runInNewContext(section('function flightAction(', 'function tacticalAction('), ctx);
+  const drone = { clamped: 1, z: 0.6, vz: 0, ax: 0, ay: 0, az: 2.5 };
+  assert.equal(ctx.flightAction(drone)[0], 'trim');
+  assert.equal(ctx.flightAction({ ...drone, az: 3 })[0], 'floor');
+});

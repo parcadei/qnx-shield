@@ -152,4 +152,4 @@ Start the 100% offline dashboard on your host:
 ```bash
 python3 dashboard/server.py
 ```
-Open `http://127.0.0.1:8080` and click **"▶ Run 90-Second Guided Judge Demo"** to watch all 5 live attacks against QNX OS 8.0 execute automatically!
+Open the local address printed by the dashboard server and click **90s Guided Demo** to see four fault controls, mission changes and crate drops. See the [judge script](DEMO_SCRIPT.md) for the manual tour.

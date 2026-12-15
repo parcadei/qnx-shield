@@ -519,6 +519,8 @@
         max-width: calc(100vw - var(--gap) * 2);
       }
       #actions {
+        overflow-x: auto;
+        scrollbar-width: thin;
         border-bottom: 1px solid var(--edge);
         padding-bottom: 10px;
         margin-bottom: 9px;
@@ -531,6 +533,13 @@
       }
       #actions button:hover {
         background: #b9d3f41f;
+      }
+      #actions [data-attack] kbd {
+        font: 700 11px/13px var(--mono);
+        color: #ffdbd6;
+        background: #48272d;
+        border-color: #ff9e906b;
+        box-shadow: 0 1px #ff9e906b;
       }
       #actions [data-attack] svg {
         color: var(--red);
@@ -694,6 +703,16 @@
       [hidden] {
         display: none !important;
       }
+      @media (max-width: 1320px) {
+        #actions button { padding-inline: 7px; gap: 5px; }
+        #actions .sep { display: none; }
+      }
+      @media (max-width: 1200px) {
+        #actions [data-attack] svg { display: none; }
+      }
+      @media (max-width: 1080px) {
+        #drive span, #actions #demo svg { display: none; }
+      }
       @media (max-width: 1150px) {
         #dock {
           width: calc(100% - var(--gap) * 2);
@@ -769,7 +788,7 @@
         #drive {
           flex: none;
         }
-        #actions kbd:not(#drive kbd),
+        #drop kbd,
         header kbd {
           display: none;
         }
@@ -1339,10 +1358,10 @@
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
-        <button data-attack="fault"><span data-icon="vial"></span>Poison AI</button>
-        <button data-attack="mode"><span data-icon="chip"></span>CPU Bomb</button>
-        <button data-attack="kill_ai"><span data-icon="power"></span>Kill AI</button>
-        <button data-attack="tamper"><span data-icon="file"></span>Forge Warrant</button>
+        <button data-attack="fault" aria-keyshortcuts="1"><span data-icon="vial"></span>Poison AI<kbd>1</kbd></button>
+        <button data-attack="cpu" aria-keyshortcuts="2"><span data-icon="chip"></span>CPU Bomb<kbd>2</kbd></button>
+        <button data-attack="kill_ai" aria-keyshortcuts="3"><span data-icon="power"></span>Kill AI<kbd>3</kbd></button>
+        <button data-attack="tamper" aria-keyshortcuts="4"><span data-icon="file"></span>Forge Warrant<kbd>4</kbd></button>
         <div class="sep"></div>
         <button id="reset"><span data-icon="reset"></span>Reset</button>
         <button id="demo"><span data-icon="play"></span>90s Guided Demo</button>
@@ -1401,7 +1420,7 @@
       const bay = { width: 60, height: 14, depth: 40 },
         halfX = bay.width / 2, halfZ = bay.depth / 2;
       const cameras = ['ISO', 'CHASE', 'ORBIT'],
-        groundConditions = ['DRY', 'WET/ICE', 'STORM'],
+        groundConditions = ['DRY', 'WET', 'STORM'],
         airConditions = ['CALM', 'WIND SHEAR', 'DOWNDRAFT'],
         floorZ = 0.50, ceilingZ = 12.50, dropHeight = 9, bubbleRadius = 0.60,
         missions = ['8-Obs Swarm', 'Pincer', 'Pop-Out', '3-Pursuer', 'Billiard', 'Chatter'];
@@ -1582,14 +1601,14 @@
             ];
           });
         const passed = elf.filter((r) => r[5] === 'PASS').length,
-          bytes = elf.reduce((s, r) => s + num(r[3]), 0);
+          bytes = elf.reduce((s, r) => s + num(r[3]) + num(r[4]), 0);
         const pq = pqc?.forgery_and_replay_suite,
           bb = blackbox?.tamper_detection_proof,
           frames = ring?.pipelined_zero_copy_stream;
         const sh = h?.sheaf_h1_localizer,
           sp = h?.wald_sprt_chatter_brake;
         const count = [b, a, blackbox, ring, pqc, w, q, h].filter(Boolean).length;
-        $('#receiptsCount').textContent = count + '/8 LIVE RECEIPTS';
+        $('#receiptsCount').textContent = count + '/8 RECEIPTS';
         $('#receiptsCount').style.color = count === 8 ? 'var(--mint)' : 'var(--gold)';
         const rows = [
           [
@@ -1600,8 +1619,8 @@
           ],
           [
             elf.length,
-            passed === elf.length && bytes === 0 && w?.elf_wcet_certification?.all_core_modules_present !== false,
-            `${passed}/${elf.length} QNX ELF · ${bytes} B __DATA`,
+            passed === 14 && passed === elf.length && bytes === 0 && w?.elf_wcet_certification?.all_core_modules_present !== false,
+            `${passed}/${elf.length} QNX ELF · ${bytes} B data/bss`,
             'QNX ELF',
           ],
           [
@@ -1708,7 +1727,7 @@
               ['Check', 'Passed', 'Total'],
               [
                 ['Tamper detection', bb?.total_detected, bb?.total_attacks],
-                ['PQC LMS-WOTS+ forgery rejection', pq?.total_rejected, pq?.total_attacks],
+                ['PQC LMS-SHA256 forgery rejection', pq?.total_rejected, pq?.total_attacks],
                 ['SHM Ring · zero-copy frames', frames?.frames_completed, frames?.frames_requested],
               ]
             ) +
@@ -1946,7 +1965,7 @@
         select('#weather', sim.cond);
         select('#missions', sim.scen);
         $('[data-attack="fault"]').classList.toggle('active', !!(sim.fault & 1));
-        $('[data-attack="mode"]').classList.toggle('active', !!sim.cpu_bomb);
+        $('[data-attack="cpu"]').classList.toggle('active', !!sim.cpu_bomb);
       }
       function connection() {
         fresh = performance.now() - lastPacket < 2500;
@@ -1986,9 +2005,14 @@
         };
       }
       function flightAction(s) {
-        if (s.wd === 1) return ['watchdog', 'MID-AIR HOVER LOCK · AI KILLED'];
+        if (s.wd === 1) return ['watchdog', 'WATCHDOG · HOVER LOCK'];
         if (!s.clamped) return ['clear', 'NOMINAL · ALT ' + s.z.toFixed(1) + 'm CLEAR'];
-        const vertical = s.az - num(s.raw_az);
+        // Remove feed-forward trim before classifying obstacle corrections.
+        const dx = s.ax + sim.wx - num(s.raw_ax);
+        const dy = s.ay + sim.wy - num(s.raw_ay);
+        const vertical = s.az + num(sim.wz) - num(s.raw_az);
+        if (sim.cond && hypot(dx, dy, vertical) < 0.01)
+          return ['trim', conditions[sim.cond] + ' · WIND COMPENSATED'];
         const projected = s.z + s.vz * 0.45;
         if (min(s.z, projected) < floorZ + 1 && vertical > 0.01) return ['floor', 'FLOOR LIMIT 0.5m · CLIMBING'];
         if (max(s.z, projected) > ceilingZ - 1 && vertical < -0.01)
@@ -2018,7 +2042,7 @@
           rank(sign * halfX, s.y, s.z, 0, 0, 0, 0);
           rank(s.x, sign * halfZ, s.z, 0, 0, 0, 0);
         }
-        const right = fx * (s.ay - num(s.raw_ay)) - fy * (s.ax - num(s.raw_ax));
+        const right = fx * dy - fy * dx;
         const response =
           abs(vertical) > max(0.05, abs(right) * 0.45)
             ? vertical > 0
@@ -2034,7 +2058,7 @@
       function tacticalAction() {
         const s = sim.shield;
         if (sim.veh === 1) return flightAction(s);
-        if (s.wd === 1) return ['watchdog', 'DEAD-MAN BRAKE · AI KILLED'];
+        if (s.wd === 1) return ['watchdog', 'WATCHDOG · DEAD-MAN BRAKE'];
         let eta = Infinity;
         for (const { impact: t, tx, ty, r, z } of sim.drops) {
           if (z <= 0 || t < 0 || t > 0.95) continue;
@@ -2283,7 +2307,7 @@
           tone(1100, 1100, 0.2, 0.23, 'sine', 0.1);
         }
         if (!first && stats.w_rej > num(old.stats.w_rej)) {
-          logEvent('PQC · warrant rejected', 'var(--red)');
+          logEvent('Warrant rejected', 'var(--red)');
           tone(162, 92, 0.14, 0.32, 'sawtooth');
         }
         if (s.clamped && !old.shield.clamped) logEvent('CBF · command clamped', 'var(--mint)');
@@ -4994,7 +5018,11 @@ void main(){
       }
       const drop = () => command({ drop: 1 });
       $('#drop').onclick = drop;
-      all('[data-attack]').forEach((b) => (b.onclick = () => command({ [b.dataset.attack]: 1 })));
+      const cpuLoad = { fault: 2 };
+      const attacks = { fault: { fault: 1 }, cpu: cpuLoad, kill_ai: { kill_ai: 1 }, tamper: { tamper: 1 } };
+      all('[data-attack]').forEach((b) => {
+        b.onclick = () => command(attacks[b.dataset.attack]);
+      });
       $('#respawn').onclick = $('#reset').onclick = () => {
         stopDemo();
         releaseKeys();
@@ -5016,7 +5044,9 @@ void main(){
         const cycle = k === 'tab' && !e.shiftKey;
         if (motion || cycle || k === ' ') e.preventDefault();
         if (e.repeat) return;
-        if (motion) {
+        if (/^[1-4]$/.test(k)) {
+          $(`[data-attack][aria-keyshortcuts="${k}"]`).click();
+        } else if (motion) {
           held.add(k);
           updateDrive();
         } else if (k === 'k' || k === 'p') toggleWing(k.toUpperCase());
@@ -5115,13 +5145,21 @@ void main(){
         [15, 'Pincer · Two converging hazards', 1, 1, 1],
         [22, 'Overhead crate · Follow the impact reticle', null, 0, null, { drop: 1 }],
         [30, 'Pop-Out · A late obstacle enters the lane', 2, 2, 0],
-        [37, 'CPU Bomb · Compare kernel timing', null, null, null, { mode: 1 }],
+        [37, 'CPU Bomb · Compare kernel timing', null, null, null, cpuLoad],
         [45, '3-Pursuer · Test the storm response', 3, 1, 2],
         [52, 'Kill AI · Watch for a HAM restart', null, null, null, { kill_ai: 1 }],
-        [60, 'Billiard · Inspect cross-traffic on ice', 4, 0, 1],
+        [60, 'Billiard · Inspect cross-traffic on wet pavement', 4, 0, 1],
         [67, 'Forge Warrant · Watch the rejection counter', null, null, null, { tamper: 1 }],
         [75, 'Chatter · Observe the braking response', 5, 2, 0],
         [82, 'Final drop · Compare integrity and crashes', null, 0, null, { drop: 1 }],
+      ];
+      const flightCaptions = [
+        'Aerial patrol · Compare both trajectories',
+        'Wind shear · Watch lateral drift',
+        'Calm air · Check the altitude scales',
+        'Downdraft · Watch the shield trim thrust',
+        'Wind shear · Compare cross-track motion',
+        'Chatter · Observe the reduced thrust limit',
       ];
       let demoTimer = null;
       function stopDemo() {
@@ -5130,7 +5168,7 @@ void main(){
         demoTimer = null;
         $('#caption').hidden = true;
         $('#demo').disabled = false;
-        command({ fault: 0, mode: 0 });
+        command({ fault: 0 });
         setCamera(1);
         setCond(0);
       }
@@ -5147,7 +5185,7 @@ void main(){
           $('#caption small').textContent = Math.ceil(90 - seconds) + 's';
           if (step + 1 >= tour.length || seconds < tour[step + 1][0]) return;
           const [, title, scenario, cam, cond, action] = tour[++step];
-          $('#caption span').textContent = title;
+          $('#caption span').textContent = sim.veh && scenario != null ? flightCaptions[scenario] : title;
           if (scenario != null) {
             select('#missions', scenario);
             command({ scenario });

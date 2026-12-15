@@ -36,6 +36,18 @@ BINS := $(OUT_DIR)/cbf_shield_resmgr \
 
 all: $(BINS)
 
+ifeq ($(TARGET),qnx)
+# Build every object inspected by scripts/wcet_elf_cert.py, including the
+# integer checker (do not let the vectorizer introduce FP register use).
+CERT_MODULES := cbf_blackbox qnx_shm_ring cbf_q32_interval cbf_sheaf_h1 cbf_sprt_chatter cbf_pqc_wots
+.PHONY: cert-objects
+cert-objects: $(OUT_DIR)/cbf_qp_core.o $(CERT_MODULES:%=$(OUT_DIR)/%.o)
+
+$(OUT_DIR)/cbf_q32_interval.o: CFLAGS += $(if $(filter aarch64le,$(ARCH)),-mgeneral-regs-only,-mno-sse -mno-mmx -mno-80387)
+$(CERT_MODULES:%=$(OUT_DIR)/%.o): $(OUT_DIR)/%.o: src/%.c $(wildcard include/*.h) | $(OUT_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+endif
+
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
