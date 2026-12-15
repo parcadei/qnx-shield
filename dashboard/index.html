@@ -2196,8 +2196,11 @@
         // Simulation seconds can drift from real time under QEMU. Never
         // accumulate a playback backlog or jump the cursor to correct drift.
         const time = now;
+        const wallGap = !reset && lastSample?.time != null ? time - lastSample.time : 0;
+        if (reset) packetGapMs = 40;
+        else if (wallGap > 0) packetGapMs = packetGapMs * 0.72 + clamp(wallGap, 15, 180) * 0.28;
         const elapsed = reset ? 0 : max(0, num(state.t - prev.t));
-        lastSample = { t: state.t, seq: state.seq, scen: state.scen, veh: state.veh, epoch: state.epoch };
+        lastSample = { t: state.t, seq: state.seq, scen: state.scen, veh: state.veh, epoch: state.epoch, time };
 
         function append(list = [], pose, rig) {
           const p = list.at(-1);
@@ -2210,9 +2213,8 @@
               rig.position = { x: axis(pose.x), y: axis(pose.y) };
             }
           }
-          // Do not interpolate back across a scheduler stall. A slow guest
-          // need not have moved far enough to justify resetting the rig.
-          if (p && time - p.time > 250) list.length = 0;
+          // Do not interpolate back across a severe scheduler stall.
+          if (p && time - p.time > 600) list.length = 0;
           const rate = list.length ? 1000 / max(5, time - p.time) : 0;
           list.push({
             ...pose,
@@ -2221,7 +2223,7 @@
             vy: pose.vy ?? (rate ? (pose.y - p.y) * rate : 0),
             vz: pose.vz ?? (rate ? (pose.z - p.z) * rate : 0),
           });
-          if (list.length > 6) list.shift();
+          if (list.length > 12) list.shift();
           return list;
         }
         append(tracks.unfiltered, state.unfiltered, rigs[0]);
@@ -2246,10 +2248,11 @@
           return append(best < 0 ? [] : old.splice(best, 1)[0], d);
         });
       }
+      let packetGapMs = 40;
       function renderPose(now, dt) {
         if (!lastSample) return sim;
-        // One packet plus scheduler slack; never extrapolate a missing pair.
-        const at = now - 58;
+        // Adapt playback cushion to observed QNX/QEMU packet cadence (58 ms floor on fast hosts).
+        const at = now - clamp(packetGapMs * 1.45, 58, 240);
         function sample(list) {
           while (list.length > 2 && list[1].time <= at) list.shift();
           const a = list[0],
