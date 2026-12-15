@@ -2446,7 +2446,7 @@
         const time = state.qnx ? state.t * 1000 : now;
         if (reset) {
           cursor = time;
-          playbackRate = 0;
+          playbackRate = 0.85;
           autoHorizon = 180;
         } else if (state.qnx) {
           // Widen on delivery gaps, recover slowly between bursts.

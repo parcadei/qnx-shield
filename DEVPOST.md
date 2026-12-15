@@ -10,7 +10,7 @@ A planner can send a perfectly valid number that takes a robot straight into an 
 
 On the **60 m × 40 m × 36 m open-air sky-deck**, click **ROVER | DRONE** to switch from driving to flight. In Split, steer toward traffic and release. The live Tactical Callout describes what the filtered vehicle is doing. Drop a 3D crate with Space and compare the result. An unfiltered impact produces a damped elastic bounce; at 0% integrity, the vehicle stays Destroyed until respawn.
 
-Rover has six missions and DRY / WET / STORM traction. Drone shares one patrol layout across mission selections, with CALM / WIND SHEAR / DOWNDRAFT. Use **[1] Poison AI · [2] CPU Bomb · [3] Kill AI · [4] Forge Warrant** to exercise the simulator. The Kernel panel shows timing and recovery; Proofs opens the recorded evidence.
+Rover has six missions and DRY / WET / STORM traction. Drone flies six corresponding aerial courses with CALM / WIND SHEAR / DOWNDRAFT. Use **[1] Poison AI · [2] CPU Bomb · [3] Kill AI · [4] Forge Warrant** to exercise the simulator. The Kernel panel shows timing and recovery; Proofs opens the recorded evidence.
 
 ## How it works
 
