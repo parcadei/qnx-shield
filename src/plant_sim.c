@@ -762,7 +762,7 @@ static double actuator_limit(uint32_t mode, int veh) {
     return g_scenario == 5 ? 7.2 : 12.0; /* 40% brake degradation */
 }
 
-static void apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
+static int apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
     shield_warrant_128b_t w;
     memset(&w, 0, sizeof(w));
     w.requested_mode = (uint16_t)mode;
@@ -804,6 +804,7 @@ static void apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
     int rc = ipc_send_warrant(fd, &w);
     printf("[plant_sim] 128B Warrant mode=%u tamper=%d -> rc=%d\n", mode, tamper, rc);
     fflush(stdout);
+    return rc;
 }
 
 /* A release is a velocity brake on each rover independently. Neither manual
@@ -972,6 +973,8 @@ int main(int argc, char **argv) {
     };
     int wp_idx = 0;
     double capture[3] = {0};
+    uint32_t captures = 0, raw_captures = 0;
+    int raw_reached = 0;
     init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
 
     int scenario_obs = n_obs;
@@ -1112,7 +1115,8 @@ int main(int argc, char **argv) {
                 fflush(stdout);
             } else if (strncmp(cbuf, "mode=", 5) == 0) {
                 uint32_t mode = (uint32_t)atoi(cbuf + 5);
-                apply_mode_warrant(shield_fd, veh, mode, 0);
+                if (mode <= SHIELD_MODE_ESTOP && apply_mode_warrant(shield_fd, veh, mode, 0) == 0)
+                    active_mode = mode;
                 queue_event(ev_buf, "mode=%u requested", mode);
             } else if (strncmp(cbuf, "tamper=1", 8) == 0) {
                 apply_mode_warrant(shield_fd, veh, SHIELD_MODE_CAGED_FAST, 1);
@@ -1167,6 +1171,8 @@ int main(int argc, char **argv) {
                 dynamic_ticks = 0;
                 arena_start = seq;
                 memset(capture, 0, sizeof(capture));
+                captures = raw_captures = 0;
+                raw_reached = 0;
                 memset(drops, 0, sizeof(drops));
                 kill_wd_ticks = 0;
                 g_fault_flags = (switching && g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
@@ -1181,7 +1187,8 @@ int main(int argc, char **argv) {
                 shield_stats_t cur_st;
                 memset(&cur_st, 0, sizeof(cur_st));
                 if (ipc_get_stats(shield_fd, &cur_st) == 0 && cur_st.active_mode != SHIELD_MODE_ESTOP) {
-                    apply_mode_warrant(shield_fd, veh, SHIELD_MODE_HUMAN_COLLAB, 0);
+                    if (apply_mode_warrant(shield_fd, veh, SHIELD_MODE_HUMAN_COLLAB, 0) == 0)
+                        active_mode = SHIELD_MODE_HUMAN_COLLAB;
                 }
                 printf("[plant_sim] Scenario switched -> %d (n_obs=%d)\n", g_scenario, n_obs);
                 fflush(stdout);
@@ -1195,7 +1202,17 @@ int main(int argc, char **argv) {
         /* Advance waypoint when QNX-Shield robot reaches goal */
         const double *goal = route[wp_idx];
         double planar = hypot(goal[0]-sx, goal[1]-sy);
-        if (!driving && (veh ? hypot(planar, goal[2]-sz) <= SHIELD_CAPTURE_RADIUS : planar < 1.0)) {
+        const double capture_radius = veh ? (driving ? 1.15 : SHIELD_CAPTURE_RADIUS) : 1.45;
+        /* Score both bodies at plant rate, including the tick on which the
+         * shared target advances. A wreck cannot collect a later objective. */
+        if (!raw_reached && u_hp > 0) {
+            double raw_planar = hypot(goal[0]-ux, goal[1]-uy);
+            raw_reached = (veh ? hypot(raw_planar, goal[2]-uz) : raw_planar) <= capture_radius;
+        }
+        if ((veh ? hypot(planar, goal[2]-sz) : planar) <= capture_radius) {
+            ++captures;
+            raw_captures += raw_reached;
+            raw_reached = 0;
             capture[0] = sx; capture[1] = sy; capture[2] = sz;
             wp_idx = (wp_idx + 1) % (sizeof(route)/sizeof(route[0]));
             goal = route[wp_idx];
@@ -1550,6 +1567,7 @@ int main(int argc, char **argv) {
                 "\"veh\":%d,\"manual\":%d,\"cond\":%d,\"mu\":%.2f,\"wx\":%.3f,\"wy\":%.3f,\"wz\":%.3f,"
                 "\"epoch\":%u,\"goal\":[%.3f,%.3f,%.3f],\"posts\":4,"
                 "\"capture\":[%.4f,%.4f,%.4f],\"captureRadius\":%.3f,"
+                "\"captures\":%u,\"rawCaptures\":%u,"
                 "\"shield\":{%s\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"z\":%.3f,\"vz\":%.3f,\"az\":%.3f,\"raw_az\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
@@ -1572,7 +1590,7 @@ int main(int argc, char **argv) {
                 (g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0,
                 veh, driving, cond, mu, wx, wy, wz,
                 arena_start, gx, gy, veh ? goal[2] : 0.0,
-                capture[0], capture[1], capture[2], veh ? SHIELD_CAPTURE_RADIUS : 1.0,
+                capture[0], capture[1], capture[2], capture_radius, captures, raw_captures,
                 shield_pose, sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 sz, svz, rep.safe_az, raw_az,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,

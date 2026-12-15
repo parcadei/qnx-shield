@@ -173,3 +173,67 @@ test('a stalled packet never pulls the CHASE target back or unbanks the drone', 
     rig.camera = view;
   }
 });
+
+test('epoch scores survive missed legs and duplicates; pending bursts use the capture-time radius', () => {
+  const ctx = { sim: { veh: 1, goal: [12,0,3.5], captures: 4, rawCaptures: 2 },
+    lastPacket: 100, paintHUD() {}, notes: 0, tone() { ctx.notes++; } };
+  runInNewContext([section('const clamp =', 'const canvas ='), section('const goals =', 'function paintHUD()'),
+    'this.score = goals; this.bursts = collections; resetGoals();'].join('\n'), ctx);
+  assert.deepEqual({...ctx.score}, {protected: 4, raw: 2});
+  function packet(data) {
+    const old = ctx.sim;
+    ctx.sim = {...old, ...data};
+    ctx.trackGoal(old);
+  }
+  packet({ captures: 6, rawCaptures: 3 }); // same target after two missed legs
+  assert.deepEqual({...ctx.score}, {protected: 6, raw: 3});
+  assert.equal(ctx.notes, 0);
+  packet({ captures: 7, rawCaptures: 4, goal: [16,0,3.5], captureRadius: 1.15 });
+  packet({ captureRadius: .32 });
+  ctx.presentGoal({x: 11, y: 0, z: 3.5}, 110);
+  packet({});
+  ctx.presentGoal({x: 12, y: 0, z: 3.5}, 120);
+  assert.equal(ctx.bursts.length, 2);
+  assert.equal(ctx.notes, 4);
+  assert.deepEqual({...ctx.score}, {protected: 7, raw: 4});
+  packet({ captures: 8, goal: [12,0,3.5] });
+  ctx.sim = { ...ctx.sim, captures: 0, rawCaptures: 0 };
+  ctx.resetGoals();
+  ctx.presentGoal({x: 16, y: 0, z: 3.5}, 400);
+  assert.equal(ctx.notes, 4);
+  assert.deepEqual({...ctx.score}, {protected: 0, raw: 0});
+});
+
+test('a world-vector drone command without cockpit heading still turns to its course', () => {
+  const ctx = { sim: { veh: 1, s_hp: 100, manual: 1 }, free: false, altimeters: [null, {style:{}}] };
+  runInNewContext([section('const clamp =', 'const canvas ='), section('const wrapAngle =', 'const tracks ='),
+    section('function fly(', 'function aircraft(')].join('\n'), ctx);
+  const rig = {snap: true};
+  const pose = {x: 0, y: 0, z: 3, vx: 0, vy: 2, ax: 0, ay: 0, vz: 0};
+  ctx.fly(rig, pose, 1, 1/60);
+  for (let i = 0; i < 100; ++i) ctx.fly(rig, {...pose, vx: 3, vy: 0}, 1, 1/60);
+  assert(Math.sin(rig.yaw) > .99);
+});
+
+test('a new epoch at the same seq clears near-ground crates and cannot fake a capture', () => {
+  let resets = 0, impacts = 0, recenters = 0;
+  const ctx = {
+    seqKey: null, lastPacket: -Infinity, fresh: true, performance: { now: () => 1 },
+    $: () => ({}), sim: { veh: 0, cond: 0, stats: {}, shield: {}, unfiltered: {}, drops: [] },
+    prevBounce: '', prevEvent: '', audio: null, recordPose() {}, updateTactical() {},
+    updateChart() {}, paintHUD() {}, connection() {}, logEvent() {}, impactSound() {},
+    recenterChase() { recenters++; }, burst() { impacts++; },
+    resetGoals() { resets++; }, trackGoal(old) { assert.equal(old.goal, undefined); },
+  };
+  runInNewContext([section('const clamp =', 'const canvas ='), section('function roverData(', 'function flightAction('),
+    section('function ingest(', 'function connect()')].join('\n'), ctx);
+  const packet = { qnx: 1, seq: 10, epoch: 0, t: .05, veh: 0, scen: 1, manual: 0,
+    goal: [12,0,0], u_hp: 100, s_hp: 100, shield: {}, unfiltered: {}, drops: [[1,1,.3,.42,.01,1,1]] };
+  ctx.ingest(packet);
+  const reset = {...packet, epoch: 10, goal: [-12,0,0], drops: []};
+  ctx.ingest(reset);
+  ctx.ingest(reset);
+  assert.equal(resets, 2);
+  assert.equal(recenters, 2);
+  assert.equal(impacts, 0);
+});

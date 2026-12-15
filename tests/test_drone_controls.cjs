@@ -110,3 +110,35 @@ test('A hidden FREE cockpit releases its lease without disturbing another pilot 
   document.visibilitychange();
   assert.deepEqual(sent, [false]);
 });
+
+test('manual takeover cancels the tour; a mission cannot replay held boost or overtake a pilot packet', async () => {
+  const nodes = {}, sent = [];
+  let finish;
+  const ctx = {
+    free: false, sim: { manual: 0, veh: 0 }, $: id => nodes[id] ??= {classList: {toggle() {}}},
+    select() {}, setCamera() {}, setCond() {}, setViewport() {}, all: () => [], offline: false,
+    performance: {now: () => 0}, setInterval: () => 1, clearInterval() {}, AbortSignal,
+    fetch: async (_, options) => {
+      sent.push(JSON.parse(options.body));
+      if (sent.length === 1) await new Promise(resolve => { finish = resolve; });
+      return { ok: true, json: async () => ({ok: true}) };
+    },
+  };
+  runInNewContext([section('const held =', 'let lastWarning'),
+    section('let commandTail =', 'function setCond('),
+    section('const driverSide =', 'for (const k of all(\'#drive kbd\'))'),
+    'const cpuLoad = {fault: 2};', section('const tour =', 'window.__QNX_DEBUG ='),
+    "demoTimer = 1; held.add('shift'); held.add('w'); updateDrive();"].join('\n'), ctx);
+  assert.equal(runInNewContext('demoTimer', ctx), null);
+  assert.equal(ctx.free, true);
+  const mission = ctx.command({scenario: 2});
+  await Promise.resolve();
+  assert.deepEqual(sent, [{fault: 0}]);
+  finish();
+  await mission;
+  await runInNewContext('commandTail', ctx);
+  assert.deepEqual(sent[1].pilot, [1,0,0,0,0,1]);
+  assert.deepEqual(sent[2], {scenario: 2, pilot: [0,0,0,0,0,0]});
+  assert.equal(runInNewContext('held.size', ctx), 0);
+  assert.deepEqual(sent.at(-1).pilot, [0,0,0,0,0,0]);
+});

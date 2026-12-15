@@ -190,7 +190,7 @@ test('Manual Rover follows confirmed heading through full lock, braking and reve
 
 test('Mission briefing uses one pausable clock and stays out of guided and Zen views', () => {
   const nodes = {}, $ = id => nodes[id] ??= {};
-  let clock, tick, dismiss, zen = false;
+  let clock, tick, dismiss, zen = false, releases = 0;
   const modal = $('#briefing');
   modal.showModal = () => { modal.open = true; };
   modal.addEventListener = (event, fn) => { assert.equal(event, 'close'); dismiss = fn; };
@@ -205,7 +205,7 @@ test('Mission briefing uses one pausable clock and stays out of guided and Zen v
     };
   };
   const ctx = {
-    $, sim: { veh: 0, scen: 0 }, demoTimer: null,
+    $, sim: { veh: 0, scen: 0 }, demoTimer: null, releaseKeys() { releases++; },
     document: { body: { classList: { contains: () => zen } } },
     setInterval(fn) { tick = fn; return 1; },
     clearInterval(id) { assert.equal(id, 1); tick = null; },
@@ -224,6 +224,7 @@ test('Mission briefing uses one pausable clock and stays out of guided and Zen v
     for (let scen = 0; scen < 6; scen++) {
       ctx.sim = { veh, scen };
       info.onclick();
+      assert.equal(releases, veh * 6 + scen + 1);
       assert.equal($('#briefVehicle').textContent, veh ? 'DRONE' : 'ROVER');
       assert.ok($('#briefChallenge').textContent && $('#briefProof').textContent);
       assert.equal(status.textContent, 'Auto-closing in 5s');
@@ -242,4 +243,43 @@ test('Mission briefing uses one pausable clock and stays out of guided and Zen v
       assert.equal(tick, null);
     }
   }
+});
+
+test('AUTO turns nose-first after backing up; the CHASE eye stays behind through a U-turn', () => {
+  const ctx = Object.assign(scene(0), { free: true, hq: null, visualScale: .25 });
+  runInNewContext(section('function steerRover(', 'function rover('), ctx);
+  const rig = { snap: true, trail: [], lookahead: [] };
+  const pose = { x: 0, y: 0, vx: 0, vy: -6, heading: 0, steer: 0, yaw_rate: 0 };
+  ctx.steerRover(rig, pose, 1, 1/60);
+  assert.equal(rig.reverse, true);
+  ctx.free = false;
+  pose.heading = null;
+  for (let i = 0; i < 240; ++i) {
+    if (i === 120) pose.vy = 6;
+    const before = rig.yaw;
+    ctx.steerRover(rig, pose, 1, 1/60);
+    assert.equal(rig.reverse, false);
+    assert(Math.abs(rig.yaw - before) <= 3.21 / 60);
+    const view = rig.camera = ctx.cameraFor(rig, pose, 1, i/60, 1/60);
+    assert(view.eye[0]*Math.sin(rig.yaw) + view.eye[2]*Math.cos(rig.yaw) < -1.5);
+    if (i % 120 === 119) assert(Math.cos(rig.yaw)*pose.vy > 5.99);
+  }
+});
+
+test('camera and viewport changes cancel delayed clicks; CHASE reacquires the tail', () => {
+  const ctx = Object.assign(scene(0), {
+    document: { body: { classList: { toggle() {} } } }, select() {}, syncKernel() {},
+    $: () => ({}), clearTimeout(id) { ctx.cancelled = id; },
+  });
+  ctx.canvas.style = {};
+  runInNewContext(section('let drag =', 'function toggleZen(') +
+    section('function recenterChase()', 'canvas.onpointerdown'), ctx);
+  for (const action of ['setViewport(2)', "setCamera('ORBIT')"]) {
+    ctx.cancelled = null;
+    runInNewContext('drag = {}; pendingSpawn = 42; chaseOffset.yaw = 3; ' + action, ctx);
+    assert.equal(ctx.cancelled, 42);
+    assert.equal(runInNewContext('drag', ctx), null);
+  }
+  ctx.setCamera('CHASE');
+  assert.equal(ctx.chaseOffset.yaw, 0);
 });

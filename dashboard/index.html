@@ -1646,15 +1646,19 @@
       function select(group, index) {
         all(group + ' button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
       }
+      let drag = null, pendingSpawn;
       function setCamera(mode) {
         const c = typeof mode === 'number' ? cameras[mode] : String(mode).toUpperCase();
         if (!cameras.includes(c)) return;
+        recenterChase();
         camera = c;
         document.body.classList.toggle('overview', c === 'ISO');
         select('#cameras', cameras.indexOf(c));
         canvas.style.cursor = c === 'ISO' ? 'crosshair' : 'grab';
       }
       function setViewport(index) {
+        clearTimeout(pendingSpawn);
+        drag = null;
         viewport = index;
         sides = [[0, 1], [1], [0]][index];
         select('#views', index);
@@ -1732,6 +1736,7 @@
         $('#briefChallenge').textContent = challenge;
         $('#briefProof').textContent = proof;
         pauseBrief.textContent = 'Pause';
+        releaseKeys();
         briefing.showModal();
         // The bar is the clock: pause, text and dismissal share one timeline.
         const clock = $('#briefBar').animate({ transform: ['scaleX(1)', 'scaleX(0)'] },
@@ -1759,6 +1764,7 @@
       $('#briefClose').onclick = () => briefing.close();
       $('#briefInfo').onclick = () => showBrief(sim.scen);
       buttons('#missions', missions, (i) => {
+        stopDemo();
         select('#missions', i);
         command({ scenario: i });
         showBrief(i);
@@ -2163,7 +2169,7 @@
       function requestVehicle(vehicle) {
         // The bridge resets the scenario on every vehicle command, even a redundant one.
         if (vehicle === sim.veh) return;
-        releaseKeys();
+        stopDemo();
         command({ vehicle });
       }
       const altimeters = [$('#rawAlt b'), $('#shieldAlt b')];
@@ -2184,7 +2190,6 @@
         });
         held.clear();
         $('#drive').classList.remove('boost');
-        driveChanged = false;
         pilot = neutral();
         drive = flying ? [0, 0, 0] : [0, 0];
         all('#drive kbd').forEach((k) => k.classList.remove('on'));
@@ -2204,20 +2209,29 @@
       function resetGoals() {
         collections.length = 0;
         diamondBorn = -Infinity;
-        goals.raw = goals.protected = 0;
+        goals.raw = num(sim.rawCaptures);
+        goals.protected = num(sim.captures);
         pendingGoal = null;
         rawReached = false;
         paintHUD();
       }
       function trackGoal(old) {
         if (!Array.isArray(sim.goal)) return;
-        const shifted = old.goal && old.goal.some((v, i) => v !== sim.goal[i]);
-        if (shifted) {
+        const counted = Number.isInteger(sim.captures);
+        if (counted && old.goal && sim.captures - old.captures !== 1) {
+          // Coalesced frames can skip multiple legs, even back to the same
+          // coordinates. Restore the score without replaying stale effects.
+          if (sim.captures !== old.captures) resetGoals();
+          return;
+        }
+        if (old.goal && (counted || old.goal.some((v, i) => v !== sim.goal[i]))) {
           // A route change is the plant's capture acknowledgement. Do not
           // remove the old core before the delayed hull gets to it.
-          pendingGoal = { goal: old.goal, rawReached, time: lastPacket };
+          pendingGoal = { goal: old.goal, radius: sim.captureRadius, time: lastPacket,
+            rawReached: counted ? sim.rawCaptures > old.rawCaptures : rawReached };
           rawReached = false;
         }
+        if (counted) return;
         const [x, y, z] = sim.goal, r = sim.unfiltered;
         if (hypot(r.x-x, r.y-y, sim.veh ? r.z-z : 0) <= sim.captureRadius) rawReached = true;
       }
@@ -2226,10 +2240,11 @@
         const [x, z, height] = pendingGoal.goal;
         const distance = hypot(r.x-x, r.y-z, sim.veh ? r.z-height : 0);
         // Recover from missing telemetry even if the entire pass was skipped.
-        if (distance > sim.captureRadius && now - pendingGoal.time < 250) return;
+        if (distance > pendingGoal.radius && now - pendingGoal.time < 250) return;
         diamondBorn = now * .001;
         for (const side of pendingGoal.rawReached ? [0, 1] : [1]) {
-          goals[side ? 'protected' : 'raw']++;
+          if (side) goals.protected = num(sim.captures, goals.protected + 1);
+          else goals.raw = num(sim.rawCaptures, goals.raw + 1);
           collections.push({ side, x, z, y: sim.veh ? height : roverGoalHeight, born: diamondBorn });
         }
         pendingGoal = null;
@@ -2581,10 +2596,11 @@
       function ingest(d) {
         if (!d || d.waiting || typeof d !== 'object') return;
         const veh = d.veh === 1 ? 1 : 0;
-        const key = d.seq == null ? JSON.stringify(d) : d.seq + ':' + d.t + ':' + veh;
+        const key = d.seq == null ? JSON.stringify(d) : [d.qnx, d.epoch, d.seq, d.t, veh].join(':');
         if (key && key === seqKey) return;
         const changed = veh !== sim.veh;
-        const first = lastPacket === -Infinity || changed;
+        const first = lastPacket === -Infinity || changed || d.qnx !== sim.qnx ||
+          d.epoch !== sim.epoch || d.scen !== sim.scen || d.seq < sim.seq || d.t < sim.t;
         seqKey = key;
         lastPacket = performance.now();
         const old = sim,
@@ -2619,7 +2635,7 @@
           ...old,
           ...d,
           veh,
-          captureRadius: num(d.captureRadius, veh ? .32 : 1),
+          captureRadius: num(d.captureRadius, veh ? (d.manual ? 1.15 : .32) : 1.45),
           unfiltered: u,
           shield: s,
           stats,
@@ -2631,6 +2647,7 @@
         };
         for (const k of ['wx', 'wy', 'mu']) sim[k] = num(sim[k], k === 'mu' ? 1 : 0);
         if (changed) syncVehicle();
+        if (first || old.manual !== sim.manual) recenterChase();
         drive = d.manual ? [num(s.raw_ax), num(s.raw_ay)] : [0, 0];
         if (veh) drive.push(d.manual ? num(s.raw_az) : 0);
         recordPose(sim, lastPacket);
@@ -2645,7 +2662,7 @@
           impactSound(x, power, false);
         }
         prevBounce = tag;
-        for (const crate of changed ? [] : old.drops) {
+        for (const crate of first ? [] : old.drops) {
           if (crate.z <= 0) continue;
           const next = drops.find((n) => hypot(n.x - crate.x, n.y - crate.y) < 0.15);
           if (next ? next.z > 0 : crate.z > 0.65) continue;
@@ -2684,8 +2701,8 @@
                   : event.message || event.msg || event.text || JSON.stringify(event)
               );
           }
-        const restarted = first || sim.epoch !== old.epoch || sim.scen !== old.scen || sim.seq < old.seq || sim.t < old.t ||
-          messages.has('reset=1') || messages.has('scenario=' + sim.scen);
+        const restarted = first || (sim.epoch == null &&
+          (messages.has('reset=1') || messages.has('scenario=' + sim.scen)));
         if (restarted) resetGoals();
         trackGoal(restarted ? {} : old);
         for (const message of messages) logEvent(message);
@@ -2694,7 +2711,7 @@
           // Keep continuous hum muted (event-triggered chimes & impacts only).
           humGain.gain.setTargetAtTime(0, audio.currentTime, 0.04);
         }
-        if (first) logEvent(changed && fresh ? (veh ? 'Drone selected' : 'Rover selected') : 'Telemetry connected', 'var(--mint)');
+        if (changed || !fresh) logEvent(changed && fresh ? (veh ? 'Drone selected' : 'Rover selected') : 'Telemetry connected', 'var(--mint)');
         if (!fresh || old.qnx !== sim.qnx || old.manual !== sim.manual) connection();
         updateChart(stats);
         if (
@@ -4461,7 +4478,7 @@ void main(){
         if (r.heading != null && !dead) {
           rig.turnRate = r.yaw_rate;
           rig.yaw += wrapAngle(r.heading - rig.yaw);
-        } else if (!dead && !sim.manual) {
+        } else if (!dead) {
           const turn = authority * clamp(wrapAngle(course - rig.yaw) * 5, -2.5, 2.5);
           rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 12));
           rig.yaw += rig.turnRate * dt;
@@ -4625,15 +4642,14 @@ void main(){
           rig.yaw += wrapAngle(r.heading - rig.yaw);
           rig.turnRate = r.yaw_rate;
           rig.steer = r.steer;
+          rig.reverse = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw) < -.01;
         } else {
-          const along = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
-          if (speed > .4 && abs(along) > speed * .72) rig.reverse = along < 0;
-          const target = course + (rig.reverse ? PI : 0);
-          const turn = authority * clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2);
+          rig.reverse = false;
+          const turn = authority * clamp(wrapAngle(course - rig.yaw) * 7, -3.2, 3.2);
           rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
           rig.yaw += rig.turnRate * dt;
           const wheelbase = hq ? hq.rover.wheelFL.pivot[2] * 2 * hq.roverScale : .836 * visualScale;
-          const axle = atan2(rig.turnRate * wheelbase * (rig.reverse ? -1 : 1), max(speed, .65));
+          const axle = atan2(rig.turnRate * wheelbase, max(speed, .65));
           rig.steer += (clamp(axle, -.5, .5) - rig.steer) * (1 - exp(-dt * 10));
         }
         const fx = sin(rig.yaw), fy = cos(rig.yaw);
@@ -5000,7 +5016,7 @@ void main(){
         const pop = (sim.veh ? 1 : .62) * (.08 + .92 * (1 + (u - 1)**2 * (2.45*u - 1)));
         point(rig, [x, mid, z], amber, .75 + .4 * pulse, 2.3);
         local(x, 0, z, t * .8, 0, 0, () => {
-          annulus(0, 0, 1.48, .11, holo(sun, .94), .04, 48, 4);
+          annulus(0, 0, sim.veh ? 1.48 : sim.captureRadius, .11, holo(sun, .94), .04, 48, 4);
           annulus(0, 0, .84 + pulse * .27, .067, holo(ice, .86), .04, 48);
           annulus(0, 0, .52, .08, holo(sun, .9), .04, 32);
           if (sim.veh) {
@@ -5023,7 +5039,7 @@ void main(){
         if (sim.veh) {
           // An upright sight normal to the approach, with a 1:1 capture ring.
           local(x, mid, z, rig.yaw, PI/2, 0, () => {
-            const radius = sim.captureRadius;
+            const radius = pendingGoal?.radius ?? sim.captureRadius;
             annulus(0, 0, radius+.02, .068, holo([0,.05,.11], .92), 0);
             annulus(0, 0, radius, .028, holo(ice, 1), 0);
             annulus(0, 0, radius + .09, .018, holo(ice, .8), 0, 48, 4);
@@ -5433,6 +5449,9 @@ void main(){
         return state.value;
       }
       function cameraFor(rig, r, side, t, dt, drops = []) {
+        const manual = r.heading != null;
+        if (manual !== rig.manual) rig.camera = null;
+        rig.manual = manual;
         dt = clamp(dt, 0, .05);
         const aspect = targets.main.w / canvas.height,
           overview = camera === 'ISO';
@@ -5489,6 +5508,12 @@ void main(){
             rig.follow = { yaw: axis(desired), pitch: axis(tilt), born: t };
           }
           const follow = rig.follow;
+          // The Rover already steers smoothly. Spring only the user's offset,
+          // not the whole U-turn, or the boom can cross in front of the axle.
+          if (!sim.veh) {
+            follow.yaw.value += rig.yaw - (follow.heading ?? rig.yaw);
+            follow.heading = rig.yaw;
+          }
           yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rig.manual ? 16 : 4.2, dt);
           pitch = spring(follow.pitch, tilt, 4.2, dt);
         }
@@ -5849,7 +5874,6 @@ void main(){
           if (sim.cond) updateWeather(now * .001);
           const pose = renderPose(now, dt);
           presentGoal(pose.shield, now);
-          for (const rig of rigs) rig.manual = free;
           if (sim.veh) {
             aerialKit ??= buildAerialKit();
             fly(rigs[0], pose.unfiltered, 0, dt);
@@ -5882,18 +5906,23 @@ void main(){
         logEvent(message, 'var(--gold)');
         notice(message);
       }
-      async function command(data) {
+      // Keep a pending throttle packet from overtaking a reset or AUTO request.
+      let commandTail = Promise.resolve();
+      function command(data) {
+        if (data.reset || data.scenario != null || data.vehicle != null) {
+          releaseKeys();
+          if (free) data = { ...data, pilot: neutral() };
+        }
+        return commandTail = commandTail.then(() => forwardCommand(data));
+      }
+      async function forwardCommand(data) {
         try {
-          if (data.reset || data.scenario != null || data.vehicle != null) {
-            resetGoals();
-            if (free) data = { ...data, pilot: neutral() };
-          }
           if (offline) throw Error();
           const response = await fetch('/api/cmd', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
-            signal: data.pilot ? AbortSignal.timeout(300) : undefined,
+            signal: AbortSignal.timeout(300),
             keepalive: true,
           });
           if (!response.ok) throw Error();
@@ -5923,6 +5952,7 @@ void main(){
       function setFree(enabled) {
         // A second cockpit can own the plant's manual lease.
         if (enabled === free && (enabled || !sim.manual)) return;
+        if (enabled) stopDemo();
         free = enabled;
         select('#control', +free);
         if (!free) releaseKeys();
@@ -5982,8 +6012,6 @@ void main(){
       });
       $('#respawn').onclick = $('#reset').onclick = () => {
         stopDemo();
-        releaseKeys();
-        driveChanged = false;
         command({ reset: 1 });
         smoke.length = rings.length = sparks.length = 0;
         shake = 0;
@@ -6048,8 +6076,8 @@ void main(){
         command({ spawn: [x, y, k * dx, k * dy] });
         rings.push({ side: -1, x, z: y, size: 0.76, age: 0 });
       }
-      let drag = null, pendingSpawn;
       function recenterChase() {
+        drag = null;
         clearTimeout(pendingSpawn);
         chaseOffset.yaw = chaseOffset.pitch = 0;
       }

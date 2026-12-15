@@ -327,8 +327,9 @@ class Handler(BaseHTTPRequestHandler):
         sent: list[str] = []
         # Enter FREE atomically with a respawn. Separate UDP packets can
         # straddle a tick and let AUTO accelerate before the neutral axes.
-        neutral = [0, 0, 0, 0, 0]
-        prefix = "free:" if data.get("pilot") in (neutral, neutral + [0]) and _motion_command("pilot", data["pilot"]) else ""
+        pilot = _motion_command("pilot", data.get("pilot"))
+        neutral = pilot and pilot != "pilot=off" and not any(map(float, pilot.removeprefix("pilot=").split(",")))
+        prefix = "free:" if neutral else ""
         if data.get("vehicle") in (0, 1, "0", "1") and not isinstance(data["vehicle"], bool):
             msg = f"{prefix}vehicle={int(data['vehicle'])}"
             _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
@@ -359,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     val = int(data[key])
                     msg = f"{key}={val}"
-                    if key == "reset":
+                    if key == "reset" and val == 1:
                         msg = prefix + msg
                     _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
                     sent.append(msg)
@@ -369,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             if key == "pilot" and any(msg.startswith("free:") for msg in sent):
                 continue
             if key in data:
-                msg = _motion_command(key, data[key])
+                msg = pilot if key == "pilot" else _motion_command(key, data[key])
                 if msg:
                     _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
                     sent.append(msg)
