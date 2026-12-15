@@ -542,6 +542,16 @@ static double flight_clearance(const flight_t *f, vec3_t u, double *nearest) {
     return fmin(wall, body);
 }
 
+/* Rank safe rollouts by command error, using clearance only for numerical
+ * ties. Until a safe rollout exists, maximize the worst physical gap. */
+static int prefer_rollout(double gap, double error2, double best_gap,
+                          double best_error2, double safe_margin_thresh) {
+    if (best_gap < safe_margin_thresh) return gap > best_gap;
+    if (gap < safe_margin_thresh) return 0;
+    return error2 < best_error2 - 1e-9 ||
+           (fabs(error2 - best_error2) <= 1e-9 && gap > best_gap);
+}
+
 static vec3_t flight_escape(const flight_t *f, int count, vec3_t base,
                             vec3_t desired, double margin) {
     double nearest;
@@ -555,15 +565,18 @@ static vec3_t flight_escape(const flight_t *f, int count, vec3_t base,
         {1,0,-1}, {-1,0,-1}, {0,1,-1}, {0,-1,-1}
     };
     vec3_t best = base;
-    double best_score = clearance - 0.001*length3(add_scaled(base, desired, -1));
+    vec3_t delta = add_scaled(base, desired, -1);
+    double best_error2 = dot3(delta, delta);
     for (size_t i = 0; i < sizeof(directions)/sizeof(directions[0]); ++i) {
         vec3_t candidate, dir = directions[i];
         vec3_t target = add_scaled((vec3_t){0}, dir, f->umax / length3(dir));
         if (!project_flight(f, count, target, &candidate)) continue;
         double gap = flight_clearance(f, candidate, &nearest);
-        double score = gap - 0.001*length3(add_scaled(candidate, desired, -1));
-        if (gap > clearance + 0.01 && score > best_score) {
-            best_score = score;
+        delta = add_scaled(candidate, desired, -1);
+        double error2 = dot3(delta, delta);
+        if (prefer_rollout(gap, error2, clearance, best_error2, margin)) {
+            clearance = gap;
+            best_error2 = error2;
             best = candidate;
         }
     }
@@ -1207,7 +1220,8 @@ void cbf_shield_filter(
             double best_x = u_safe_x;
             double best_y = u_safe_y;
             double best_clear = base_clear;
-            double best_score = base_clear - 1e-3 * hypot(u_safe_x - u_des_x, u_safe_y - u_des_y);
+            double dx = best_x - u_des_x, dy = best_y - u_des_y;
+            double best_error2 = dx*dx + dy*dy;
 
             for (int k = 1; k < 9; ++k) {
                 double cx = cand_x[k];
@@ -1225,15 +1239,16 @@ void cbf_shield_filter(
                     ctx, px, py, vx, vy, cx, cy, wind_ax, wind_ay, io->obstacles, n_obs,
                     impacts, n_active_drops, NULL, NULL
                 );
-                double c_score = c_clear - 1e-3 * hypot(cx - u_des_x, cy - u_des_y);
-                if (c_score > best_score && c_clear > base_clear + 0.02) {
-                    best_score = c_score;
+                dx = cx - u_des_x;
+                dy = cy - u_des_y;
+                double error2 = dx*dx + dy*dy;
+                if (prefer_rollout(c_clear, error2, best_clear, best_error2, eff_margin)) {
+                    best_error2 = error2;
                     best_clear = c_clear;
                     best_x = cx;
                     best_y = cy;
                 }
             }
-            (void)best_clear;
             u_safe_x = best_x;
             u_safe_y = best_y;
         }
