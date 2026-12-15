@@ -796,7 +796,7 @@ static void test_drone_barriers(void) {
         shield_filter_io_t io = drone_frame(&ctx);
         io.wind_az = -2.5;
         io.cmd_az = sign*12;
-        for (int k = 0; k < 1200; ++k) flight_tick(&ctx, &io);
+        for (int k = 0; k < 2200; ++k) flight_tick(&ctx, &io);
         assert(sign > 0 ? io.z > SHIELD_ARENA_Z_MAX - 0.2 : io.z < 0.7);
         assert(fabs(io.vz) < 0.01);
         io = drone_frame(&ctx);
@@ -804,7 +804,7 @@ static void test_drone_barriers(void) {
         io.wind_ax = sign*1.8;
         io.wind_ay = sign*0.5;
         io.wind_az = -2.5;
-        for (int k = 0; k < 1500; ++k) flight_tick(&ctx, &io);
+        for (int k = 0; k < 2400; ++k) flight_tick(&ctx, &io);
         assert(sign*io.state.x > ctx.arena_half_w - 1 && sign*io.state.y > ctx.arena_half_h - 1);
     }
     puts("[PASS] drone floor, ceiling, corner, speed and thrust sphere under gusts");
@@ -843,14 +843,44 @@ static void test_drone_hover(void) {
     puts("[PASS] drone downdraft trim, stale command, 3D hover lock and bad sensor");
 }
 
+static void test_gantry_clearance(void) {
+    cbf_shield_ctx_t ctx;
+    /* Fly along +X through the opening, into the beam, over the beam,
+     * and directly at a post. A midpoint sphere would miss both end runs. */
+    const double runs[][3] = {{0,3.5,1}, {2.5,7.95,0}, {0,11,1}, {4.2,1.5,0}};
+    for (unsigned run = 0; run < sizeof(runs)/sizeof(runs[0]); ++run) {
+        shield_filter_io_t io = drone_frame(&ctx);
+        io.gantries = 1;
+        io.n_obstacles = SHIELD_POSTS;
+        for (int j = 0; j < SHIELD_POSTS; ++j) {
+            shield_obstacle_t *o = &io.obstacles[j];
+            o->radius = shield_gate_axis(j, 0, 0, &o->x, &o->y, &io.obs_z[j]);
+        }
+        io.state.x = 5;
+        io.state.y = runs[run][0];
+        io.z = runs[run][1];
+        io.cmd.ax = 8;
+        for (int k = 0; k < 450; ++k) {
+            flight_tick(&ctx, &io);
+            if (runs[run][2]) {
+                assert(fabs(io.z - runs[run][1]) < 0.05);
+                assert(fabs(io.state.y) < 0.05);
+            }
+        }
+        if (runs[run][2]) assert(io.state.x > 15);
+        else assert(io.state.x < SHIELD_GATE_X - ctx.robot_radius);
+    }
+    puts("[PASS] gantry: open below and above, solid end span and post");
+}
+
 static void test_drone_drop(void) {
     cbf_shield_ctx_t ctx;
     shield_filter_io_t io = drone_frame(&ctx);
     io.n_drops = 1;
     shield_drop_t *d = &io.drops[0];
-    *d = (shield_drop_t){0,0,SHIELD_DROP_HEIGHT,0,0,0,0.42};
+    *d = (shield_drop_t){0,0,SHIELD_AIR_DROP_HEIGHT,0,0,0,0.42};
     double closest = INFINITY;
-    for (int k = 0; k < 300; ++k) {
+    for (int k = 0; k < 620; ++k) {
         flight_tick(&ctx, &io);
         d->z += (d->vz - 0.5*SHIELD_GRAVITY_MPS2*0.005)*0.005;
         d->vz -= SHIELD_GRAVITY_MPS2*0.005;
@@ -876,6 +906,7 @@ int main(void) {
     test_drone_pincer();
     test_drone_barriers();
     test_drone_hover();
+    test_gantry_clearance();
     test_drone_drop();
     double ms = (double)(now_mono_ns() - t0) / 1e6;
     printf("=== ALL QNX-SHIELD C99 CORE TESTS PASSED in %.1f ms ===\n", ms);

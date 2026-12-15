@@ -428,7 +428,7 @@ static void drop_escape_normal(const cbf_shield_ctx_t *ctx, const shield_filter_
 typedef struct { double x, y, z; } vec3_t;
 typedef struct { vec3_t n; double rhs; } plane3_t;
 #define FLIGHT_BODIES (SHIELD_MAX_OBSTACLES + SHIELD_MAX_DROPS)
-#define FLIGHT_ROWS (7 + FLIGHT_BODIES + SHIELD_MAX_DROPS)
+#define FLIGHT_ROWS (7 + FLIGHT_BODIES + SHIELD_MAX_DROPS + 2)
 #define FLIGHT_STEPS 12 /* 0.60 s */
 typedef struct {
     vec3_t p, v, wind;
@@ -437,6 +437,7 @@ typedef struct {
     vec3_t path[FLIGHT_BODIES][FLIGHT_STEPS];
     double radius[FLIGHT_BODIES];
     int steps[FLIGHT_BODIES], bodies;
+    double gate_radius; /* vehicle radius, or zero outside the gantry course */
 } flight_t;
 
 static inline vec3_t add_scaled(vec3_t a, vec3_t b, double s) {
@@ -533,6 +534,13 @@ static double flight_clearance(const flight_t *f, vec3_t u, double *nearest) {
         p = add_scaled(p, v, LOOKAHEAD_DT);
         wall = fmin(wall, fmin(f->xmax - fabs(p.x), f->ymax - fabs(p.y)));
         wall = fmin(wall, fmin(p.z - f->floor, f->ceiling - p.z));
+        if (f->gate_radius && p.z < SHIELD_BEAM_Z + 3 && fabs(fabs(p.x)-SHIELD_GATE_X) < 3) {
+            for (int j = 0; j < SHIELD_GATE_PARTS; ++j) {
+                vec3_t axis;
+                double radius = shield_gate_axis(j, p.y, p.z, &axis.x, &axis.y, &axis.z);
+                body = fmin(body, length3(add_scaled(p, axis, -1)) - radius - f->gate_radius);
+            }
+        }
         for (int i = 0; i < f->bodies; ++i) {
             if (k >= f->steps[i]) continue;
             double d = length3(add_scaled(p, f->path[i][k], -1)) - f->radius[i];
@@ -632,6 +640,56 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
         vec3_t n = add_scaled((vec3_t){0}, f.v, -1/speed);
         f.rows[hard++] = (plane3_t){n, -6*(f.vmax-speed) - dot3(n, f.wind)};
     }
+    /* Segment distance, not distance to the midpoint: tangential travel
+     * along a post or beam earns no artificial curvature credit. Keep
+     * these rows even when patrols make the full projection infeasible. */
+    f.gate_radius = 0;
+    int gantries = !bad && io->gantries == 1 && n_obs >= SHIELD_POSTS;
+    /* Never discard a patrol on the strength of a flag alone. */
+    for (int j = 0; gantries && j < SHIELD_POSTS; ++j) {
+        const shield_obstacle_t *o = &io->obstacles[n_obs-SHIELD_POSTS+j];
+        vec3_t axis;
+        double r = shield_gate_axis(j, 0, 0, &axis.x, &axis.y, &axis.z);
+        gantries = o->x == axis.x && o->y == axis.y && o->radius == r &&
+                   o->vx == 0 && o->vy == 0 && io->obs_vz[n_obs-SHIELD_POSTS+j] == 0;
+    }
+    if (gantries) {
+        n_obs -= SHIELD_POSTS;
+        f.gate_radius = ctx->robot_radius;
+        for (int j = 0; j < SHIELD_GATE_PARTS; ++j) {
+            vec3_t axis;
+            double radius = shield_gate_axis(j, f.p.y, f.p.z, &axis.x, &axis.y, &axis.z);
+            vec3_t delta = add_scaled(f.p, axis, -1);
+            double dist = length3(delta), gap = dist - radius - ctx->robot_radius;
+            double d = gap - ctx->safety_margin_m;
+            *physical = fmin(*physical, gap);
+            *min_h = fmin(*min_h, d);
+            vec3_t n = dist > EPS_NORM ? add_scaled((vec3_t){0}, delta, 1/dist)
+                                        : (vec3_t){1,0,0};
+            /* A supporting plane parallel to the lane proves that a
+             * straight traversal clears this entire capsule. Use it only
+             * when already clear and the requested command preserves it;
+             * otherwise brake on the true 3-D closest-point normal. */
+            double lateral = hypot(delta.y, delta.z);
+            double lane = lateral - radius - ctx->robot_radius - ctx->safety_margin_m;
+            if (lane > 0) {
+                vec3_t side = {0, delta.y/lateral, delta.z/lateral};
+                double vs = dot3(side, f.v);
+                double bound = obstacle_rhs(ctx, lane, vs, 0, braking) - dot3(side, f.wind);
+                if (vs >= 0 && dot3(side, desired) >= bound) {
+                    f.rows[hard++] = (plane3_t){side, bound};
+                    continue;
+                }
+            }
+            vec3_t transverse = f.v;
+            if (j < SHIELD_POSTS && f.p.z <= SHIELD_BEAM_Z) transverse.z = 0;
+            if (j >= SHIELD_POSTS && fabs(f.p.y) <= SHIELD_GATE_Y) transverse.y = 0;
+            double vn = dot3(n, f.v);
+            double curvature = fmax(0, dot3(transverse, transverse) - vn*vn) / fmax(dist, EPS_NORM);
+            double rhs = obstacle_rhs(ctx, d, vn, curvature, braking);
+            f.rows[hard++] = (plane3_t){n, rhs - dot3(n, f.wind)};
+        }
+    }
     plane3_t drop_spheres[SHIELD_MAX_DROPS];
     int spheres = 0;
     int count = hard;
@@ -715,7 +773,7 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
             if (!project_flight(&f, hard, safe, &safe)) return safe;
         }
     }
-    if (!f.bodies) return safe;
+    if (!f.bodies && !f.gate_radius) return safe;
     return flight_escape(&f, count, safe, desired, ctx->safety_margin_m);
 }
 

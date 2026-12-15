@@ -132,7 +132,7 @@ static int parse_vector(const char *s, double *v, int count) {
 #define PATROL_Y (SHIELD_ARENA_HALF_Y - SHIELD_PATROL_INSET)
 #define MIN_SPAWN_M 2.5
 #define IMPACT_TICKS 70u  /* 350 ms at 200 Hz */
-#define CONTACT_COUNT (SIM_MAX_OBS + SHIELD_MAX_DROPS + 6)
+#define CONTACT_COUNT (SIM_MAX_OBS + SHIELD_MAX_DROPS + 6 + SHIELD_GATE_PARTS)
 #define RESTITUTION 0.55
 
 typedef struct {
@@ -169,11 +169,11 @@ static void place_spawn(double *x, double *y, double sx, double sy, double setba
     }
 }
 
-static void spawn_drop(sim_drop_t *drops, const double *target, double sx, double sy,
+static void spawn_drop(sim_drop_t *drops, double sz, const double *target, double sx, double sy,
                        double svx, double svy, char *ev_buf) {
     /* Reserve a full flight of travel even if a wall clips the target. */
-    double height = SHIELD_DROP_HEIGHT;
-    double flight = sqrt(2.0 * height / SHIELD_GRAVITY_MPS2);
+    double height = sz > 0 ? SHIELD_AIR_DROP_HEIGHT : SHIELD_DROP_HEIGHT;
+    double flight = sqrt(2.0 * (height - sz) / SHIELD_GRAVITY_MPS2);
     double x = target ? target[0] : sx + flight * svx;
     double y = target ? target[1] : sy + flight * svy;
     double separation = fmax(MIN_SPAWN_M + 0.5, flight * hypot(svx, svy));
@@ -246,6 +246,18 @@ static void bounce_walls(double *x, double *y, double *vx, double *vy,
     }
 }
 
+/* Reserve the tail after the active patrols. Spawns can replace a patrol,
+ * never a post. The motion integrators only receive the patrol prefix. */
+static int append_posts(shield_obstacle_t *obs, int count) {
+    for (int i = 0; i < SHIELD_POSTS; ++i) {
+        shield_obstacle_t *o = &obs[count+i];
+        double z;
+        *o = (shield_obstacle_t){0};
+        o->radius = shield_gate_axis(i, 0, 0, &o->x, &o->y, &z);
+    }
+    return count + SHIELD_POSTS;
+}
+
 static void init_scenario(
     int scen,
     shield_obstacle_t obs[SIM_MAX_OBS],
@@ -309,7 +321,7 @@ static void init_scenario(
         /* Scenario 0 (Default): 7-Obstacle Factory Moving Swarm (1 pillar + 6 dynamic hazards) */
         *sx = *ux = -9.0; *sy = *uy = -0.75;
         *out_n_obs = 7;
-        obs[0] = (shield_obstacle_t){  0.000,  0.000,  0.000,  0.000, 0.45 };
+        obs[0] = (shield_obstacle_t){  0.000,  2.800,  0.000,  0.000, 0.45 };
         obs[1] = (shield_obstacle_t){  4.125,  0.000,  0.000,  1.288, 0.28 };
         obs[2] = (shield_obstacle_t){ -8.500,  5.625,  1.920,  0.000, 0.26 };
         obs[3] = (shield_obstacle_t){  8.500, -5.625, -1.872,  0.000, 0.26 };
@@ -414,8 +426,8 @@ static void init_hangar(shield_obstacle_t *obs, double *z, double *vz, int *coun
     for (int i = 0; i < *count; ++i) {
         const shield_drop_t *b = &swarm[i];
         obs[i] = (shield_obstacle_t){2.5*b->x, 2.5*b->y, 1.4*b->vx, 1.4*b->vy, b->radius};
-        z[i] = 2.0*b->z;
-        vz[i] = 1.4*b->vz;
+        z[i] = i < 2 ? b->z : 9.0 + (i-2)*5.8;
+        vz[i] = (i < 2 ? 1.4 : 3.0)*b->vz;
     }
 }
 
@@ -449,6 +461,7 @@ static void limit_xyz(double *x, double *y, double *z, double max) {
 }
 
 static void shear(double t, double z, double *wx, double *wy) {
+    z = fmin(z, 7.5); /* bound combined shear below available thrust */
     *wx = 0.76 * (z - 2.5) * sin(1.5*t);
     *wy = 0.65 * (z - 2.5) * cos(1.1*t);
 }
@@ -456,7 +469,7 @@ static void shear(double t, double z, double *wx, double *wy) {
 static double flight_az(int manual, int release, double az, double z, double vz, double target) {
     if (manual) return release ? -5*vz : az;
     if (g_fault_flags & FAULT_ADVERSARIAL_AI) return clamp_axis(6*(target-z), 8);
-    return 0.65 * (target-z) - 0.85 * vz;
+    return clamp_axis(1.6 * (target-z), 10) - 2.15 * vz;
 }
 
 /* Unit-mass drone vs kinematic sphere/plane. Reflect only approaching
@@ -508,6 +521,15 @@ static contact_t air_collisions(shield_drop_t *a, const shield_obstacle_t *obs, 
                         b.vx, b.vy, b.vz, &gates[i], &hit);
         }
         impact_gate_t *walls = gates + SIM_MAX_OBS + SHIELD_MAX_DROPS;
+        for (int j = 0; j < SHIELD_GATE_PARTS; ++j) {
+            double x, y, z;
+            double radius = shield_gate_axis(j, a->y, a->z, &x, &y, &z);
+            double dx = a->x-x, dy = a->y-y, dz = a->z-z;
+            double d = sqrt(dx*dx + dy*dy + dz*dz);
+            double inv = d > 1e-9 ? 1/d : 0;
+            air_contact(a, d-radius-a->radius, inv ? dx*inv : 1, dy*inv, dz*inv,
+                        0,0,0, walls+6+j, &hit);
+        }
         double x = SHIELD_ARENA_HALF_X - a->radius, y = SHIELD_ARENA_HALF_Y - a->radius;
         air_contact(a, x-a->x, -1,0,0, 0,0,0, walls, &hit);
         air_contact(a, x+a->x,  1,0,0, 0,0,0, walls+1, &hit);
@@ -820,18 +842,22 @@ int main(int argc, char **argv) {
 #endif
     queue_event(ev_buf, "QNX-Shield plant online");
 
-    /* Active obstacle array (up to SHIELD_MAX_OBSTACLES = 8) */
+    /* Eight scenario slots plus four immutable gantry posts. */
     shield_obstacle_t obs[SIM_MAX_OBS];
     int n_obs = 7;
 
-    /* Figure-8 waypoints crossing straight past the central pillar & moving hazards */
-    const double wp_x[4] = { 23.0, 23.0, -23.0, -23.0};
-    const double wp_y[4] = { 2.25, -12.0, -2.25, 12.0};
-    const double wp_z[4] = { 6.0, 10.0, 2.5, 8.5};
+    /* Pass both apertures before climbing outside the truss footprint.
+     * The offset return challenges the unfiltered controller at a leg. */
+    const double route[][3] = {
+        {-12,0,3.5}, {12,0,3.5}, {23,0,3.5}, {23,9,17},
+        {0,12,35.8}, {-22,8,19}, {-22,9.6,3.5}, {-5,0,3.5},
+        {12,0,3.5}, {23,0,3.5}, {12,0,3.5}, {-12,0,3.5}, {-23,0,3.5}
+    };
     int wp_idx = 0;
     init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
 
     int scenario_obs = n_obs;
+    n_obs = append_posts(obs, n_obs);
     const double dt = 0.005; /* 200 Hz deterministic loop (5 ms period) */
     uint32_t seq = 0, arena_start = 0;
     double sim_t = 0.0;
@@ -892,7 +918,9 @@ int main(int argc, char **argv) {
                 if (!driving) queue_event(ev_buf, "MANUAL DRIVE override");
                 driving = 1;
             } else if (strncmp(cbuf, "spawn=", 6) == 0 && parse_vector(cbuf + 6, v, 4)) {
-                int slot = n_obs < SIM_MAX_OBS ? n_obs++ : SIM_MAX_OBS - 1;
+                int patrols = n_obs - SHIELD_POSTS;
+                int slot = patrols < SHIELD_SCENARIO_SLOTS ? patrols++ : patrols - 1;
+                n_obs = append_posts(obs, patrols);
                 if (slot < scenario_obs) scenario_obs = slot;
                 gates[slot] = (impact_gate_t){0};
                 obs[slot] = spawn_hazard(v, sx, sy, svx, svy);
@@ -903,9 +931,9 @@ int main(int argc, char **argv) {
                 }
                 queue_event(ev_buf, "HAZARD SPAWNED");
             } else if (strcmp(cbuf, "drop=1") == 0 || strcmp(cbuf, "drop=auto") == 0) {
-                spawn_drop(drops, NULL, sx, sy, svx, svy, ev_buf);
+                spawn_drop(drops, sz, NULL, sx, sy, svx, svy, ev_buf);
             } else if (strncmp(cbuf, "drop=", 5) == 0 && parse_vector(cbuf + 5, v, 2)) {
-                spawn_drop(drops, v, sx, sy, svx, svy, ev_buf);
+                spawn_drop(drops, sz, v, sx, sy, svx, svy, ev_buf);
             } else if (strncmp(cbuf, "fault=", 6) == 0) {
                 g_fault_flags = (uint32_t)atoi(cbuf + 6);
                 queue_event(ev_buf, "fault=%u", g_fault_flags);
@@ -965,7 +993,7 @@ int main(int argc, char **argv) {
                 memset(shield_gates, 0, sizeof(shield_gates));
                 memset(obs_z, 0, sizeof(obs_z));
                 memset(obs_vz, 0, sizeof(obs_vz));
-                sz = uz = veh ? 6.4 : 0;
+                sz = uz = veh ? 3.5 : 0;
                 svz = uvz = drive_az = 0;
                 u_bounce_pending = s_in_contact = 0;
                 u_imp_pending = 0.0;
@@ -981,6 +1009,7 @@ int main(int argc, char **argv) {
                               &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
                 if (veh) init_hangar(obs, obs_z, obs_vz, &n_obs);
                 scenario_obs = n_obs;
+                n_obs = append_posts(obs, n_obs);
                 if (!switching && cbuf[0] != 'v') continue;
                 /* Scenario 5 applies a signed 40%-degraded-brake warrant; fail-closed if stats read fails or ESTOP active */
                 shield_stats_t cur_st;
@@ -994,11 +1023,13 @@ int main(int argc, char **argv) {
         }
 
         /* Advance waypoint when QNX-Shield robot reaches goal */
-        double gx = wp_x[wp_idx], gy = wp_y[wp_idx];
-        if (!driving && hypot(gx - sx, gy - sy) < 1.0) {
-            wp_idx = (wp_idx + 1) % 4;
-            gx = wp_x[wp_idx]; gy = wp_y[wp_idx];
+        const double *goal = route[wp_idx];
+        if (!driving && hypot(goal[0]-sx, goal[1]-sy) < 1.0 &&
+            (!veh || fabs(goal[2]-sz) < 0.75)) {
+            wp_idx = (wp_idx + 1) % (sizeof(route)/sizeof(route[0]));
+            goal = route[wp_idx];
         }
+        double gx = goal[0], gy = goal[1];
 
         const int cond = g_cond;
         const double mu = veh ? 1.0 : cond == 2 ? 0.65 : cond == 1 ? 0.40 : 1.0;
@@ -1018,7 +1049,7 @@ int main(int argc, char **argv) {
         int release = driving && !drive_ax && !drive_ay && !drive_az;
         drive_command(driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
                       tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay);
-        double tz = attack ? obs_z[0] : wp_z[wp_idx];
+        double tz = attack ? obs_z[0] : goal[2];
         double raw_az = veh ? flight_az(driving, release, drive_az, sz, svz, tz) : 0;
 
         /* Build atomic IPC payload for /dev/cbf_shield */
@@ -1046,6 +1077,7 @@ int main(int argc, char **argv) {
             memcpy(io.obs_z, obs_z, sizeof(obs_z));
             if (g_dyn_obs) memcpy(io.obs_vz, obs_vz, sizeof(obs_vz));
         }
+        io.gantries = 1;
         io.n_obstacles = (uint32_t)n_obs;
         memcpy(io.obstacles, obs, sizeof(shield_obstacle_t) * (size_t)n_obs);
 
@@ -1082,11 +1114,11 @@ int main(int argc, char **argv) {
         if (moving) {
             ++dynamic_ticks;
             if (veh) {
-                step_hangar(obs, obs_z, obs_vz, n_obs, dt, sx, sy, sz);
+                step_hangar(obs, obs_z, obs_vz, n_obs - SHIELD_POSTS, dt, sx, sy, sz);
             } else {
                 step_obstacles_scenario(g_scenario, obs, scenario_obs, dt, dynamic_ticks * dt,
                                     sx, sy, svx, svy);
-                for (int i = scenario_obs; i < n_obs; ++i)
+                for (int i = scenario_obs; i < n_obs - SHIELD_POSTS; ++i)
                     advance_hazard(&obs[i], dt);
             }
         }
@@ -1174,17 +1206,17 @@ int main(int argc, char **argv) {
 
         /* Spawn at the tick boundary so the next IPC sees the entire flight. */
         if (moving && dynamic_ticks % (veh ? 800u : 1600u) == 0u)
-            spawn_drop(drops, NULL, sx, sy, svx, svy, ev_buf);
+            spawn_drop(drops, sz, NULL, sx, sy, svx, svy, ev_buf);
 
         if (veh) {
             shield_drop_t protected = {sx, sy, sz, svx, svy, svz, ROVER_RADIUS};
-            s_imp = air_collisions(&protected, obs, n_obs, obs_z, obs_vz, moving,
+            s_imp = air_collisions(&protected, obs, n_obs - SHIELD_POSTS, obs_z, obs_vz, moving,
                                    drops, shield_gates).imp;
             sx = protected.x; sy = protected.y; sz = protected.z;
             svx = protected.vx; svy = protected.vy; svz = protected.vz;
             if (u_hp > 0) {
                 shield_drop_t shadow = {ux, uy, uz, uvx, uvy, uvz, ROVER_RADIUS};
-                hit = air_collisions(&shadow, obs, n_obs, obs_z, obs_vz, moving, drops, gates);
+                hit = air_collisions(&shadow, obs, n_obs - SHIELD_POSTS, obs_z, obs_vz, moving, drops, gates);
                 ux = shadow.x; uy = shadow.y; uz = shadow.z;
                 uvx = shadow.vx; uvy = shadow.vy; uvz = shadow.vz;
             }
@@ -1305,7 +1337,7 @@ int main(int argc, char **argv) {
                 jbuf, sizeof(jbuf),
                 "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
                 "\"veh\":%d,\"manual\":%d,\"cond\":%d,\"mu\":%.2f,\"wx\":%.3f,\"wy\":%.3f,\"wz\":%.3f,"
-                "\"goal\":[%.3f,%.3f],"
+                "\"goal\":[%.3f,%.3f,%.3f],\"posts\":4,"
                 "\"shield\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"z\":%.3f,\"vz\":%.3f,\"az\":%.3f,\"raw_az\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
@@ -1327,7 +1359,7 @@ int main(int argc, char **argv) {
                 g_fault_flags, rep.mode, st.aps_partition_id,
                 (g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0,
                 veh, driving, cond, mu, wx, wy, wz,
-                gx, gy,
+                gx, gy, veh ? goal[2] : 0.0,
                 sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 sz, svz, rep.safe_az, raw_az,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,

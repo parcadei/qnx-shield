@@ -1236,7 +1236,7 @@
         white-space: nowrap;
       }
       .altimeter::before, .altimeter::after, .altimeter b { position: absolute; left: -1px; }
-      .altimeter::before { content: 'CEILING 12.5m'; bottom: calc(100% + 15px); }
+      .altimeter::before { content: 'CEILING 36.0m'; bottom: calc(100% + 15px); }
       .altimeter::after { content: 'FLOOR 0.5m'; top: calc(100% + 15px); }
       .altimeter b {
         top: 50%;
@@ -1432,12 +1432,13 @@
         { sin, cos, abs, hypot, sqrt, atan2, exp, min, max } = Math;
       // World axes match the bake: telemetry (x,y) maps to (X,Z), with +Y up.
       const farPlane = 512; // Include distant ISO corners even in narrow split views.
-      const bay = { width: 60, height: 14, depth: 40 },
+      const probeHeight = 14; // Baked lighting volume, not the flight limit.
+      const bay = { width: 60, height: 36, depth: 40 },
         halfX = bay.width / 2, halfZ = bay.depth / 2;
       const cameras = ['ISO', 'CHASE', 'ORBIT'],
         groundConditions = ['DRY', 'WET', 'STORM'],
         airConditions = ['CALM', 'WIND SHEAR', 'DOWNDRAFT'],
-        floorZ = 0.50, ceilingZ = 12.50, dropHeight = 9, bubbleRadius = 0.60,
+        floorZ = 0.50, ceilingZ = bay.height, dropHeight = ceilingZ + 9, bubbleRadius = 0.60,
         missions = ['8-Obs Swarm', 'Pincer', 'Pop-Out', '3-Pursuer', 'Billiard', 'Chatter'];
       const canvas = $('#bay'),
         dialog = $('#receipts');
@@ -1979,20 +1980,20 @@
       function trackGoal(old) {
         if (!Array.isArray(sim.goal)) return;
         const [x, z] = sim.goal;
-        const shifted = old.goal && (x !== old.goal[0] || z !== old.goal[1]);
+        const shifted = old.goal && (x !== old.goal[0] || z !== old.goal[1] || sim.goal[2] !== old.goal[2]);
         const before = collections.length;
         if (shifted) diamondBorn = performance.now() * .001;
         for (const [id, r] of [['raw', sim.unfiltered], ['protected', sim.shield]]) {
           // Each side can qualify once, even if it leaves before the shared waypoint advances.
           if (shifted) {
-            if (reached.has(id) || hypot(r.x - old.goal[0], r.y - old.goal[1]) <= 2.2) {
+            if (reached.has(id) || hypot(r.x - old.goal[0], r.y - old.goal[1], sim.veh ? r.z - old.goal[2] : 0) <= 2.2) {
               goals[id]++;
               collections.push({ side: id === 'protected' ? 1 : 0, x: old.goal[0], z: old.goal[1],
-                y: (sim.veh ? 3 : .04) + 1.335 + .075 * sin(diamondBorn * 3), born: diamondBorn });
+                y: (sim.veh ? old.goal[2] : 1.375) + .075 * sin(diamondBorn * 3), born: diamondBorn });
             }
             reached.delete(id);
           }
-          if (hypot(r.x - x, r.y - z) <= 2.2) reached.add(id);
+          if (hypot(r.x - x, r.y - z, sim.veh ? r.z - sim.goal[2] : 0) <= 2.2) reached.add(id);
         }
         if (collections.length > before) {
           // One chord even when both vehicles qualify on the same packet.
@@ -2048,7 +2049,7 @@
         return {
           x: num(d.x ?? d[0]),
           y: num(d.y ?? d[1]),
-          z: clamp(num(d.z ?? d[2], dropHeight), 0, bay.height),
+          z: clamp(num(d.z ?? d[2], dropHeight), 0, dropHeight),
           vx: legacy && d[4] > 0.02 ? num((d[5] - d[0]) / d[4]) : num(d.vx, null),
           vy: legacy && d[4] > 0.02 ? num((d[6] - d[1]) / d[4]) : num(d.vy, null),
           vz: legacy ? (d[4] > 0.02 ? num(4.905 * d[4] - d[2] / d[4]) : 0) : num(d.vz ?? d[3], null),
@@ -2070,7 +2071,7 @@
         const projected = s.z + s.vz * 0.45;
         if (min(s.z, projected) < floorZ + 1 && vertical > 0.01) return ['floor', 'FLOOR LIMIT 0.5m · CLIMBING'];
         if (max(s.z, projected) > ceilingZ - 1 && vertical < -0.01)
-          return ['ceiling', 'CEILING 12.5m · DESCENDING'];
+          return ['ceiling', 'CEILING 36.0m · DESCENDING'];
 
         const yaw = s.heading ?? rigs[1].yaw,
           fx = sin(yaw),
@@ -2090,8 +2091,11 @@
           best = gap;
           angle = Math.round((atan2(fx * dy - fy * dx, fx * dx + fy * dy) * 180) / PI);
         }
-        for (const [x, y, r, vx, vy, z, vz] of sim.obs) rank(x, y, z, r, vx, vy, vz);
-        for (const d of sim.drops) rank(d.x, d.y, d.z + d.r, d.r, d.vx, d.vy, d.vz);
+        for (const [x, y, r, vx, vy, z, vz] of sim.obs)
+          rank(x, y, sim.posts && r === .85 ? min(s.z, 7.95) : z, r, vx, vy, vz);
+        if (sim.posts) for (const x of [-12, 12])
+          rank(x, clamp(s.y, -4.2, 4.2), 7.95, .45, 0, 0, 0);
+        for (const d of sim.drops) rank(d.x, d.y, d.z, d.r, d.vx, d.vy, d.vz);
         for (const sign of [-1, 1]) {
           rank(sign * halfX, s.y, s.z, 0, 0, 0, 0);
           rank(s.x, sign * halfZ, s.z, 0, 0, 0, 0);
@@ -2210,7 +2214,7 @@
         }
         append(tracks.unfiltered, state.unfiltered, rigs[0]);
         append(tracks.shield, state.shield, rigs[1]);
-        tracks.obs = state.obs.map(([x, y, r, vx, vy, z, vz], i) =>
+        tracks.obs = state.obs.slice(0, state.obs.length - (state.posts || 0)).map(([x, y, r, vx, vy, z, vz], i) =>
           append(tracks.obs[i], { x, y, r, vx, vy, z, vz }));
         // The bridge compacts active drop slots. Match each previous crate once
         // by predicted position rather than interpolating between different slots.
@@ -2253,7 +2257,7 @@
           if (b.ay != null) pose.ay = lerp(num(a.ay), b.ay, f) * decay;
           if (b.az != null) pose.az = lerp(num(a.az), b.az, f) * decay;
           if (b.z != null) {
-            pose.z = clamp(lerp(a.z, b.z, f), 0, bay.height);
+            pose.z = clamp(lerp(a.z, b.z, f), 0, dropHeight);
             pose.vz = lerp(a.vz, b.vz, f) * decay;
             if (b.tx != null) {
               pose.tx = lerp(a.tx, b.tx, f);
@@ -2270,6 +2274,10 @@
           const pose = sample(list);
           pose.x = boundedSpring(rig.position.x, pose.x, 108, dt);
           pose.y = boundedSpring(rig.position.y, pose.y, 108, dt);
+          if (sim.veh) {
+            if (rig.snap || !rig.position.z) rig.position.z = axis(pose.z);
+            pose.z = boundedSpring(rig.position.z, pose.z, 108, dt);
+          }
           return pose;
         }
         return {
@@ -2296,7 +2304,7 @@
         const u = roverData(d.unfiltered, first ? rest : old.unfiltered),
           s = roverData(d.shield, first ? rest : old.shield);
         if (veh) for (const r of [s, u]) {
-          r.z = num(r.z, 6.4);
+          r.z = num(r.z, 3.5);
           r.vz = num(r.vz);
           r.az = num(r.az);
         }
@@ -2622,6 +2630,7 @@ void main(){
   }
   if(emission>0.){pixel=vec4(C*emission,1.);return;}
   vec3 grid=P/baySize+vec3(.5,0,.5);
+  grid.y=clamp(P.y/${probeHeight}.,0.,1.);
   vec4 probes=texture(probeGrid,grid);
   vec4 lm=texture(lightmap,grid.xz);
   vec3 gi=probes.rgb*(.45+.55*probes.a);
@@ -3038,7 +3047,7 @@ uniform vec2 lens;
 uniform int weather,dropCount,side,aerial;
 uniform vec3 beams[16];
 uniform float clockTime;
-const float towerHeight=${bay.height}.;
+const float towerHeight=${probeHeight}.;
 const float farPlane=${farPlane}.;
 float depth(vec2 p){return (.1*farPlane)/(farPlane-texture(depths,p).r*(farPlane-.1));}
 vec3 ray(vec2 p){return forward+rightDir*(p.x*2.-1.)*lens.x+upDir*(p.y*2.-1.)*lens.y;}
@@ -3395,7 +3404,7 @@ void main(){
         fn();
         return batch.upload();
       }
-      let deck, skirt, supports, fences;
+      let deck, skirt, supports, fences, gates;
       function boundary(length) {
         for (let i = -length / 2; i < length / 2; i += 5) {
           const tower = i === 0 || i === -length / 2;
@@ -3428,7 +3437,74 @@ void main(){
         [-halfX, 0, PI / 2, bay.depth],
         [halfX, 0, -PI / 2, bay.depth],
       ];
+      function passageStencil(material) {
+        // Three columns by five rows, encoded as horizontal bit masks.
+        const letters = {
+          C: [7,4,4,4,7], L: [4,4,4,4,7], E: [7,4,7,4,7], A: [7,5,7,5,5],
+          R: [7,5,6,5,5], P: [7,5,7,4,4], S: [7,4,7,1,7], G: [7,4,5,5,7],
+        };
+        const text = 'CLEAR PASSAGE', pitch = .078;
+        for (let i = 0; i < text.length; i++) {
+          const glyph = letters[text[i]];
+          if (!glyph) continue;
+          glyph.forEach((bits, row) => {
+            for (let col = 0; col < 3; col++) {
+              if (!(bits & (4 >> col))) continue;
+              const x = (i*4 + col - 25.5)*pitch, z = (row-2.5)*pitch;
+              face(pos(x,0,z), pos(x,0,z+pitch), pos(x+pitch,0,z+pitch), pos(x+pitch,0,z), material);
+            }
+          });
+        }
+      }
+      // One immutable batch per clearance, shared by both views, shadows and reflections.
+      function gantry(clearance) {
+        const h = clearance + .45;
+        const guide = glow([.018, .96, .68], 2.3);
+        for (const x of [-12, 12]) local(x, 0, 0, 0, 0, 0, () => {
+          for (const side of [-1, 1]) {
+            const z = side * 4.2;
+            cylinder(0, h/2, z, .78, h, carbon, 16);
+            cylinder(0, .32, z, .85, .64, steel, 16, .8);
+            for (const y of [.14, .68, h-.65, h])
+              cylinder(0, y, z, .85, .14, alloy, 16);
+            for (const y of [.82, h-.8]) cylinder(0, y, z, .81, .09, gold);
+            cylinder(0, h+.16, z, .67, .25, steel, 16, .45);
+            cylinder(0, h+.38, z, .31, .22, warning);
+            cylinder(0, h+.52, z, .34, .06, black);
+            box(0, clearance/2, side*3.4, .12, clearance-.2, .08, guide);
+            for (const facing of [-1,1]) {
+              box(.763*facing, h/2, z, .082, h-1.84, .54, black, .035);
+              for (let y = 1.2; y < h-1.1; y += .58)
+                for (const d of [-1,1])
+                  rod([facing*.814,y,z+d*.23], [facing*.814,y+.18,z], .094, y < 2 ? gold : rail);
+              for (const d of [-1,1])
+                box(facing*.61, h/2, z+d*.49, .09, h-1.45, .09, steel);
+            }
+            // Opposing deck stencils use the same emissive triangles as the arrows.
+            box(0,.017,side*2.88,8,.022,.046,guide);
+            local(5*side,.024,0,side*PI/2,0,0, () => passageStencil(guide));
+            for (const d of [-1,1]) {
+              for (let i = 1; i <= 4; i++)
+                rod([side*(i+.4),.045,d*.62], [side*i,.045,0], .078, guide);
+            }
+          }
+          box(0,h,0,.33,.53,8.4,black,.045);
+          for (const d of [-1,1]) {
+            box(0,h+d*.355,0,.48,.15,8.4,steel,.04);
+            box(.24*d,h-.305,0,.032,.04,7.1,guide);
+            for (let i = -6; i < 6; i++) {
+              const y = i%2 ? .28 : -.28;
+              rod([d*.265,h+y,i*.6], [d*.265,h-y,(i+1)*.6], .083, alloy);
+            }
+          }
+          for (let i = -3; i <= 3; i++) {
+            box(0,h,i,.63,.61,.07,steel,.025);
+            box(0,clearance+.018,i,.26,.036,.39,strip);
+          }
+        });
+      }
       function buildBay() {
+        gates = [4.8, 7.5].map(h => staticMesh(() => gantry(h)));
         deck = staticMesh(() => box(0, -0.06, 0, bay.width, 0.12, bay.depth, mat(0.075, 0.087, 0.108, 0.45, 0.55, 0, 1)));
         // Recessed maintenance trenches outside the active floor's clipped edge.
         skirt = staticMesh(() => {
@@ -4310,7 +4386,7 @@ void main(){
           mark = glow(light, 3.8);
         const height = z;
         batch = rig.crates;
-        local(x, height + r + 0.006, y, 0, 0, 0, () => {
+        local(x, sim.veh ? max(r, height) : height + r + 0.006, y, 0, 0, 0, () => {
           box(0, 0, 0, r * 2, r * 2, r * 2, steel, r * 0.18);
           box(0, r, 0, r * 1.55, 0.026, r * 1.55, black, 0.043);
           for (let i = 0; i < 4; i++)
@@ -4330,7 +4406,7 @@ void main(){
         batch = rig.body;
         if (z <= 0) return;
         annulus(tx, ty, r * 1.6, 0.022, mark, 0.015, 64, 8);
-        annulus(tx, ty, r * (1.1 + 1.6 * sqrt(height / dropHeight)), 0.028, mark, 0.015);
+        annulus(tx, ty, r * (1.1 + 1.6 * sqrt(height / (sim.veh ? dropHeight : 9))), 0.028, mark, 0.015);
         annulus(tx, ty, r * 1.12, 0.016, mark, 0.015);
         point(rig, [tx, 0.58, ty], light, 2.3 + sin(t * 12), 2.42);
       }
@@ -4568,7 +4644,7 @@ void main(){
       }
       function waypoint(rig, side, t) {
         if (!Array.isArray(sim.goal) || sim.goal.length < 2) return;
-        const [x, z] = sim.goal, y = sim.veh ? 3 : .04;
+        const [x, z] = sim.goal, y = sim.veh ? num(sim.goal[2], 3) - 1.335 : .04;
         const pulse = .5 + .5 * sin(t * 3);
         const holo = (color, alpha) => mat(...color, .4, 0, alpha, 10);
         const ice = [.05, 2.4, 3.8], sun = [3.6, 1.68, .055];
@@ -4598,10 +4674,10 @@ void main(){
           annulus(0, 0, .84 + pulse * .27, .067, holo(ice, .86), .04, 48);
           annulus(0, 0, .52, .08, holo(sun, .9), .04, 32);
           if (sim.veh) {
-            cylinder(0, 1.52, 0, .024, 2.96, holo(ice, .85), 8);
+            cylinder(0, y/2, 0, .024, y, holo(ice, .85), 8);
             annulus(0, 0, .74, .065, holo(ice, .9), y, 32, 4);
           }
-          cylinder(0, y + 1.38, 0, .32, 2.76, holo(ice, .028 + pulse * .018), 12, .12);
+          cylinder(0, y + 1.38, 0, .32, sim.veh ? 1.95 : 2.76, holo(ice, .028 + pulse * .018), 12, .12);
           const mid = y + 1.26 + pulse * .15;
           const rim = circle(0, mid, 0, .55 * pop, 4);
           const top = pos(0, mid + .64 * pop, 0), tip = pos(0, mid - .94 * pop, 0);
@@ -4629,7 +4705,7 @@ void main(){
           pose.obs.forEach((o,i) => hunter(rig,o,i,t));
         } else rover(rig, r, side, t);
         if (!sim.veh && side) {
-          prediction(rig, r, pose.obs, dt);
+          prediction(rig, r, sim.obs, dt);
           annulus(r.x, r.y, 0.664, 0.015, glow(mint, 1.55), 0.012);
           point(rig, [r.x, 0.41, r.y], mint, 0.32 + 0.8 * rig.flare, 1.05);
         }
@@ -4824,7 +4900,7 @@ void main(){
             v = ((Math.floor(j / w) % h) + 0.5) / h;
           const x = (u - 0.5) * bay.width,
             z = ((depth === 1 ? v : (Math.floor(j / (w * h)) + 0.5) / depth) - 0.5) * bay.depth;
-          const y = depth === 1 ? 0 : bay.height * v,
+          const y = depth === 1 ? 0 : probeHeight * v,
             edge = min(halfX - abs(x), halfZ - abs(z)),
             occl = 0.4 + 0.6 * clamp(edge * 1.4, 0, 1);
           const lamp = 0.49 + 0.14 * cos(x * 1.85) * cos(z * 2.4) + y * 0.035;
@@ -5032,7 +5108,7 @@ void main(){
           const s = sin(pitch),
             c = cos(pitch);
           const near = (halfZ + 0.25) * (s + bottom * c);
-          const topHeight = bay.height;
+          const topHeight = sim.veh ? ceilingZ : probeHeight;
           const far = halfZ * (s + top * c) + topHeight * (c - top * s);
           dist = max((halfX + 0.48) / lens[0] + halfZ * c + topHeight * s, (near + far) / (bottom - top));
           lift = ((top + bottom) * dist + far - near) / 2;
@@ -5064,14 +5140,14 @@ void main(){
           // Soft-limit the boom height, then aim back at the same focus point.
           const y = center[1] + dist * sin(pitch);
           const clear = 0.65 + 0.5 * (y - 0.65 + hypot(y - 0.65, 0.16));
-          const bounded = 13.4 - .5 * (13.4 - clear + hypot(13.4 - clear, .16));
+          const bounded = min(ceilingZ + 5, clear);
           pitch = Math.asin(clamp((bounded - center[1]) / dist, -0.98, 0.98));
         }
         let forward = [-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch)],
           right = unit(cross(forward, Y)),
           up = cross(right, forward);
         const eye = add(sub(center, scale(forward, dist)), scale(up, lift));
-        if (camera === 'CHASE') eye[1] = clamp(eye[1], 0.65, 13.4);
+        if (camera === 'CHASE') eye[1] = clamp(eye[1], 0.65, ceilingZ + 5);
         const offset =
           overview || sides.length === 1 || !wingWidths[side] || innerWidth < 761
             ? 0
@@ -5095,7 +5171,7 @@ void main(){
             };
             smooth(eye, last.eye);
             smooth(target, last.target);
-            eye[1] = clamp(eye[1], .65, 13.4);
+            eye[1] = clamp(eye[1], .65, ceilingZ + 5);
           }
           forward = unit(sub(target, eye));
           right = unit(cross(forward, Y));
@@ -5129,6 +5205,7 @@ void main(){
         function architecture(reflect) {
           if (!reflect) skirt.draw();
           supports.draw();
+          if (sim.posts) gates[sim.veh].draw();
         }
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
@@ -5141,6 +5218,7 @@ void main(){
           depth.matrix('vp', lightVP);
           actors(depth);
           supports.draw();
+          if (sim.posts) gates[sim.veh].draw();
           rig.crates.draw();
           rig.shadowReady = true;
         }
@@ -5175,7 +5253,7 @@ void main(){
           // Both ISO halves share the same fixed view. Cache only architecture
           // and its depth, never the deck, actors or their reflected light.
           const fixed = camera === 'ISO';
-          if (!fixed || cache.vehicle !== sim.veh || cache.condition !== sim.cond || cache.map !== lightmap || cache.pitch !== view.forward[1] || cache.height !== eye[1]) {
+          if (!fixed || cache.posts !== sim.posts || cache.vehicle !== sim.veh || cache.condition !== sim.cond || cache.map !== lightmap || cache.pitch !== view.forward[1] || cache.height !== eye[1]) {
             target(fixed ? cache : output);
             gl.clear(gl.DEPTH_BUFFER_BIT);
             // Keep transient lights out of the shared background.
@@ -5188,6 +5266,7 @@ void main(){
               pbr.int('background', 0);
               pbr.int('lightCount', rig.lightCount);
               cache.map = lightmap;
+              cache.posts = sim.posts;
               cache.vehicle = sim.veh;
               cache.condition = sim.cond;
               cache.pitch = view.forward[1];

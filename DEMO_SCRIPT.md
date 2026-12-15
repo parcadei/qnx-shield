@@ -5,7 +5,7 @@
 | Time | Show | Say |
 |---|---|---|
 | 0:00–0:15 | Show the device stats, then fill the screen with Split. | “One command, two outcomes. The left vehicle takes the raw request. The right checks it with a QNX resource manager every five milliseconds.” |
-| 0:15–0:35 | Steer with WASD. Release, then try WET and STORM. Point at the Tactical Callout. | “This open-air sky-deck is 60 by 40 by 14 metres. Less grip means less steering and braking authority. Watch where the two paths separate.” |
+| 0:15–0:35 | Steer with WASD. Release, then try WET and STORM. Point at the Tactical Callout. | “This open-air sky-deck is 60 by 40 by 36 metres. Less grip means less steering and braking authority. Watch where the two paths separate.” |
 | 0:35–0:55 | Space drops a 3D crate. Use Tab for an overhead view. Show an unfiltered rebound if it occurs. | “Each crate takes constant work per tick. Rover looks 0.90 seconds ahead in traffic and extends to 1.40 for falling crates. Impacts bounce and lose energy. At zero percent the wreck stays Destroyed until respawn.” |
 | 0:55–1:20 | R, then click **ROVER → DRONE**. Select CALM, WIND SHEAR, DOWNDRAFT. Use Q/E, release, then F to isolate Shield. | “The drone uses a 0.60-second lookahead. It favors the smallest safe change. Here it adds thrust to counter the downdraft without asking for a climb.” |
 | 1:20–1:35 | Cycle F back to Split. V returns to Rover. Show **[1] Poison AI**, reset, then **[2] CPU Bomb** with K open. | “These are different tests: a bad command and a busy processor. Compare the trajectory first, then the kernel timing.” |

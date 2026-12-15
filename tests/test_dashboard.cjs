@@ -78,6 +78,20 @@ for (const veh of [0, 1]) {
       if (i === 419) assert(Math.abs(view.yaw - Math.PI - 2.75) < 0.01);
     }
     assert(Math.abs(rig.camera.yaw - Math.PI) < 0.01);
+    if (veh) for (const camera of ['CHASE', 'ORBIT']) {
+      ctx.camera = camera;
+      ctx.orbit = { yaw: .38, pitch: .52, distance: 6 };
+      rig.camera = null;
+      r.vx = 0;
+      r.vz = 6;
+      for (let step = 0; step <= 350; step++) {
+        rig.altitude = .5 + step / 10;
+        const view = ctx.cameraFor(rig, r, 1, step / 60, 1 / 60);
+        assert(view.eye[1] > rig.altitude);
+        if (rig.camera) assert(Math.abs(view.eye[1] - rig.camera.eye[1] - .1) < .01);
+        rig.camera = view;
+      }
+    }
   });
 }
 

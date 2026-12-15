@@ -10,10 +10,11 @@
 
 ## Try the cockpit
 
-Click **ROVER | DRONE** on the **60 m × 40 m × 14 m** proving ground. Steer toward a moving obstacle, then release the controls. Watch the live **Tactical Callout** and compare crash counters. The pill interprets telemetry rather than tracing the solver directly.
+Click **ROVER | DRONE** on the **60 m × 40 m × 36 m** proving ground. Steer toward a moving obstacle, then release the controls. Watch the live **Tactical Callout** and compare crash counters. The pill interprets telemetry rather than tracing the solver directly.
 
 - **Rover · DRY / WET / STORM.** Try Swarm, Pincer, Pop-Out, 3-Pursuer, Billiard and Chatter. Steering authority falls with traction; releasing the controls brakes each vehicle independently.
-- **Drone · CALM / WIND SHEAR / DOWNDRAFT.** Mission selections share an aerial patrol layout. The controller compensates for wind and limits flight to 0.5–12.5 m.
+- **Drone · CALM / WIND SHEAR / DOWNDRAFT.** Mission selections share an aerial patrol layout. The controller compensates for wind and limits flight to 0.5–36.0 m. Aerial debris starts at 45 m; ground runs retain the 9 m drop.
+- **AUTO · Twin gates.** Follow the diamonds through the 6.7 m gaps at x = ±12 m. Amber posts are solid; green arrows mark open space. The drone can pass beneath the 7.5 m lintel or fly over it. Four reserved posts supplement eight scenario slots. Rebuild and deploy both IPC peers together because the filter payload size changed.
 - **Minimal intervention.** The [solver](src/cbf_qp_core.c) prefers safe corrections close to the request. Drone looks ahead **0.60 s**; Rover uses **0.90 s** for multiple hazards and up to **1.40 s** for falling crates. The [plant](src/plant_sim.c) updates each 3D crate in O(1) time with fixed-capacity storage.
 - **Contact.** The unfiltered vehicle bounces with restitution 0.55. Slow contact suppresses rebound. At **0% integrity** it becomes a **Destroyed** wreck until reset.
 - **Rendering.** The zero-CDN WebGL2 cockpit caps rendering at **60.0 FPS** independently of the plant clock. A [C++20 baker](tools/bake_gi.cpp) supplies three-bounce global illumination, probes and a PBR floor from [local assets](dashboard/assets/gi_meta.json).

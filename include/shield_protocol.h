@@ -19,20 +19,47 @@
 #endif
 
 #define SHIELD_DEVICE_PATH      "/dev/cbf_shield"
-#define SHIELD_MAX_OBSTACLES    8
+#define SHIELD_SCENARIO_SLOTS   8
+#define SHIELD_POSTS            4
+#define SHIELD_MAX_OBSTACLES    (SHIELD_SCENARIO_SLOTS + SHIELD_POSTS)
+#define SHIELD_GATE_X           12.0
+#define SHIELD_GATE_Y           4.2
+#define SHIELD_POST_RADIUS      0.85
+#define SHIELD_BEAM_RADIUS      0.45
+#define SHIELD_BEAM_Z           (7.5 + SHIELD_BEAM_RADIUS)
+#define SHIELD_GATE_PARTS       (SHIELD_POSTS + 2)
+
+/* Closest point on a capsule axis. Four deck posts, then two lintels.
+ * Shared by plant contacts, barrier normals and every predicted pose. */
+static inline double shield_gate_axis(int i, double y, double z,
+                                      double *ax, double *ay, double *az) {
+    int beam = i >= SHIELD_POSTS;
+    int gate = beam ? i - SHIELD_POSTS : i / 2;
+    *ax = gate ? SHIELD_GATE_X : -SHIELD_GATE_X;
+    if (beam) {
+        *ay = y < -SHIELD_GATE_Y ? -SHIELD_GATE_Y : y > SHIELD_GATE_Y ? SHIELD_GATE_Y : y;
+        *az = SHIELD_BEAM_Z;
+        return SHIELD_BEAM_RADIUS;
+    }
+    *ay = (i & 1) ? SHIELD_GATE_Y : -SHIELD_GATE_Y;
+    *az = z < 0 ? 0 : z > SHIELD_BEAM_Z ? SHIELD_BEAM_Z : z;
+    return SHIELD_POST_RADIUS;
+}
+
 #define SHIELD_MAX_DROPS        2
 #define SHIELD_ARENA_HALF_X     30.0
 #define SHIELD_ARENA_HALF_Y     20.0
-#define SHIELD_HANGAR_HEIGHT    14.0
+#define SHIELD_HANGAR_HEIGHT    36.5
 #define SHIELD_ARENA_Z_MIN      0.50  /* drone center, meters */
-#define SHIELD_ARENA_Z_MAX      12.50
+#define SHIELD_ARENA_Z_MAX      36.0
 #define SHIELD_PATROL_Z_MIN     1.0
-#define SHIELD_PATROL_Z_MAX     11.5
+#define SHIELD_PATROL_Z_MAX     35.0
 #define SHIELD_VEHICLE_ROVER    0u
 #define SHIELD_VEHICLE_DRONE    1u
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
 #define SHIELD_COLLAB_SPEED     8.0
 #define SHIELD_CAGED_SPEED      12.0
+#define SHIELD_AIR_DROP_HEIGHT  (SHIELD_ARENA_Z_MAX + 9.0)
 #define SHIELD_DROP_HEIGHT      9.0
 #define SHIELD_GRAVITY_MPS2     9.81
 #define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */
@@ -148,6 +175,7 @@ typedef struct {
     /* Append only: preserve the planar prefix and positional initializers.
      * Both IPC peers must use the same payload size. Zero selects Rover. */
     uint32_t vehicle_mode;
+    uint32_t gantries; /* last four obstacle slots are fixed posts, not patrol spheres */
     double z, vz, cmd_az;
     double wind_az;     /* Upward positive, after nominal gravity trim. */
     double arena_z_min, arena_z_max; /* zero selects SHIELD_ARENA_Z_* */

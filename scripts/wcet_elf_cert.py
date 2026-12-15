@@ -86,13 +86,13 @@ HOT_PATH_LOOP_BOUNDS: dict[str, dict[str, Any]] = {
     "cbf_qp_core.o": {
         "hot_function": "cbf_shield_filter",
         "bound_basis": (
-            "4 arena walls + <=8 obstacles (SHIELD_MAX_OBSTACLES=8) + 1 speed ceiling = "
-            "<=13 active halfspaces; DYKSTRA_SWEEPS=16 outer sweeps * <=13 halfspaces = "
-            "<=208 inner projections; residual feasibility check <=13"
+            "Per Dykstra solve: planar <=4 walls + 12 obstacles + speed + 2 drops; "
+            "flight <=6 walls + speed + 6 gate parts + 8 patrols + 2 rows/drop x 2 drops "
+            "= 25 halfspaces. 16 sweeps plus one residual scan."
         ),
         "max_outer_iterations": 16,
-        "max_inner_iterations": 13,
-        "max_total_loop_iterations": 221,
+        "max_inner_iterations": 25,
+        "max_total_loop_iterations": 425,
     },
     "cbf_blackbox.o": {
         "hot_function": "cbf_bb_append_record",
