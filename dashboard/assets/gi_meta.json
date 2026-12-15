@@ -10,28 +10,45 @@
     "width": 512, "height": 512,
     "channels": 4, "format": "RGBA32F",
     "bytes": 4194304,
-    "samples_per_texel": 64,
+    "samples_per_texel": 192,
     "irradiance_convention": "E_over_pi_linear_hdr",
     "alpha_channel": "hemispheric_ao",
     "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "stats": {
-      "min_rgb": [0.0158988554, 0.0231346935, 0.0226433314],
-      "max_rgb": [1.46203041, 1.74842989, 2.19919634],
-      "mean_rgb": [0.923763896, 1.08057695, 1.32939819],
-      "min_ao": 0.234375, "max_ao": 1, "nan_count": 0
+      "min_rgb": [0.0413234085, 0.0859697908, 0.120914489],
+      "max_rgb": [0.632884383, 0.735106289, 0.880883694],
+      "mean_rgb": [0.334850916, 0.381580704, 0.478655647],
+      "min_ao": 0.495162398, "max_ao": 1, "nan_count": 0, "inf_count": 0
     },
-    "sha256": "166e200b11096a13fbc5bb7bc274f053ac8fcbf549b4d5ddae33ac905abe952b"
+    "sha256": "2e95430e279d6a210a4eb96a631905391e0b9c181c5050148a15da0bae8a547b"
   },
   "floor_pbr": {
     "file": "bay_floor_pbr.bin",
-    "width": 512, "height": 512,
+    "width": 1024, "height": 1024,
     "channels": 4, "format": "RGBA8",
-    "bytes": 1048576,
+    "bytes": 4194304,
     "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "normal_xy": "RG * 2 - 1; tangent +X, bitangent +Z",
     "roughness": "B", "seam_wear": "A",
-    "panel_m": [1.5, 1.0],
-    "sha256": "c56438c81e88846e2efcd35f098a12bde232c7a568b729b45eb740f16708b8be"
+    "puddle_mask": "low B floods first; exclude bolt plates above A=0.83",
+    "panel_m": [3.00, 2.00],
+    "stats": {"nan_count": 0, "inf_count": 0},
+    "sha256": "44aff3d2e01d4048f9a9bf8eb8fd9293a8f117dfe5d8267e3eb0e2be365fbad5"
+  },
+  "env_ibl": {
+    "file": "bay_env_ibl.bin",
+    "width": 256, "height": 128,
+    "channels": 4, "format": "RGBA32F",
+    "bytes": 524288,
+    "projection": "equirectangular_linear_hdr",
+    "uv_mapping": "u=0.5+atan2(z,x)/(2*pi), v=0.5+asin(y)/pi",
+    "stats": {
+      "min_rgb": [0.0392210335, 0.0386399925, 0.0331799984],
+      "max_rgb": [16.261694, 19.2207584, 21.854126],
+      "mean_rgb": [0.142784149, 0.145952833, 0.180321791],
+      "min_alpha": 1, "max_alpha": 1, "nan_count": 0, "inf_count": 0
+    },
+    "sha256": "3a4fb8a38fd7e7cd5be2541f61a1b71afbd1e9d5caff367cbe8f70373a263cd5"
   },
   "probes": {
     "file": "bay_probes.bin",
@@ -39,14 +56,15 @@
     "channels": 4, "format": "RGBA32F",
     "layout": "((z * ny + y) * nx + x) * 4",
     "bytes": 49152,
-    "samples_per_probe": 512,
+    "samples_per_probe": 1024,
+    "irradiance_convention": "spherical_mean_linear_hdr",
     "uvw_mapping": "u=(x+30)/60, v=y/14, w=(z+20)/40",
     "stats": {
-      "min_rgb": [0.0348979272, 0.0983008444, 0.104842067],
-      "max_rgb": [1.71268654, 2.02816272, 2.5364418],
-      "mean_rgb": [0.513461248, 0.614692951, 0.760969604],
-      "min_vis": 0.7421875, "max_vis": 1, "nan_count": 0
+      "min_rgb": [0.12041612, 0.120837539, 0.156725481],
+      "max_rgb": [3.61127758, 4.27619076, 4.90353775],
+      "mean_rgb": [0.200646916, 0.218358511, 0.282025134],
+      "min_vis": 0.978042305, "max_vis": 1, "nan_count": 0, "inf_count": 0
     },
-    "sha256": "05000e52b477450b058ea09bf6e26da8570297486b1a2c665b325a00e031831b"
+    "sha256": "5cd70b0bc7369c8e627c48c8f1d5dcc4ea8b2c5e6d4ca141320e3585ebbc3d7e"
   }
 }

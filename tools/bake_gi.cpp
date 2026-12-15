@@ -23,7 +23,8 @@ namespace {
 using std::uint32_t;
 using std::uint64_t;
 constexpr int width = 512, height = 512, nx = 24, ny = 8, nz = 16;
-constexpr int floorSpp = 64, probeSpp = 512, bounces = 3;
+constexpr int floorSpp = 192, probeSpp = 1024, bounces = 3;
+static_assert(floorSpp <= probeSpp);
 constexpr uint32_t seed = 0x7c31b52d;
 constexpr float pi = std::numbers::pi_v<float>, epsilon = 0.0001f;
 enum Axis { X, Y, Z };
@@ -39,16 +40,15 @@ struct Vec {
 };
 
 constexpr Vec low{-30, 0, -20}, high{30, 14, 20};
-constexpr float panelX = 1.5f, panelZ = 1.f;
-constexpr Vec concrete{.12f,.13f,.15f}, deck{.08f,.09f,.11f}, slate{.14f,.16f,.19f};
-constexpr Vec steel{.10f,.11f,.13f}, curb{.24f,.26f,.29f};
-constexpr Vec white{.68f,.80f,1}, cyan{.06f,.85f,.68f}, amber{1,.45f,.04f};
-
-constexpr float luminance(Vec v) { return .2126f*v.x + .7152f*v.y + .0722f*v.z; }
-Vec limit(Vec v) {
-    float l = luminance(v);
-    return l > 25 ? v * (25 / l) : v;
-}
+constexpr float panelX = 3.f, panelZ = 2.f;
+constexpr int materialSize = 1024, envW = 256, envH = 128;
+constexpr Vec asphalt{.102f,.092f,.079f}, titanium{.17f,.21f,.24f};
+constexpr Vec lampColor{.74f,.88f,1.f};
+float sat(float a) { return std::clamp(a,0.f,1.f); }
+float fade(float a) { a = sat(a); return a*a*(3.f-2.f*a); }
+float dot(Vec a, Vec b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+Vec unit(Vec v) { return v*(1.f/std::sqrt(dot(v,v))); }
+Vec blend(Vec a, Vec b, float t) { return a+(b-a)*t; }
 
 struct Pcg32 {
     uint64_t state;
@@ -65,110 +65,63 @@ struct Pcg32 {
 };
 
 struct Box { Vec lo, hi, rho; };
+struct Lamp { Vec p, axis; };
 
-// One bank is a set of coplanar rectangles. The gaps between bays are
-// non-emissive. Sample the whole envelope on indirect paths, rejecting gaps.
-struct Bank {
-    int axis, along, across;
-    float plane, sign, center, span, pitch, halfLength;
-    int count;
-    Vec emission;
-    float power;
-    constexpr float start(int i) const { return (i - .5f*(count-1))*pitch - halfLength; }
-    constexpr float end(int i) const { return start(i) + 2*halfLength; }
-    bool lit(float u) const {
-        float s = u - start(0);
-        return s - std::floor(s / pitch)*pitch <= 2*halfLength;
-    }
-};
-
-constexpr int bankCount = 11, maxSolids = 48;
-constexpr float pierDepth = .28f, trussBottom = high.y - .9f;
-// Six room faces are implicit in trace(). The flat array holds the
-// piers and trusses; the wall emitters lie flush with the room faces.
+// Match boundary() in the renderer: one plinth every five metres,
+// with a floodlight at each corner and each side's midpoint.
 struct Scene {
-    std::array<Box, maxSolids> solids{};
-    int size = 0;
-    struct Cluster { int begin, end; };
-    std::array<Cluster, 5> clusters{};
-    std::array<Bank, bankCount> banks{};
-    int lightCount = 0;
-    constexpr void box(Vec a, Vec b, Vec rho) { solids.at(size++) = {a,b,rho}; }
-    constexpr void bank(int axis, float plane, float sign, float center, float span,
-              float pitch, float length, int count, Vec emission) {
-        banks.at(lightCount++) = {axis, axis == X ? Z : X, axis == Y ? Z : Y,
-            plane,sign,center,span,pitch,length*.5f,count,emission,luminance(emission)*span};
-    }
-
-    constexpr Scene() {
-        // Four wall clusters: brushed kick plates, piers and corner posts.
-        int group = 0;
-        for (int a : {X,Z}) for (float s : {-1.f,1.f}) {
-            int first = size, t = a == X ? Z : X;
-            float wall = high[a]*s;
-            auto trim = [&](float u, float half, float depth, float h, Vec rho) {
-                Vec l{}, r{};
-                l[a] = std::min(wall, wall-s*depth);
-                r[a] = std::max(wall, wall-s*depth);
-                l[t] = u-half;
-                r[t] = u+half;
-                r.y = h;
-                box(l,r,rho);
-            };
-            trim(0, high[t], .08f, .16f, curb);
-            int count = a == X ? 6 : 10;
-            float pitch = 2*high[t]/count;
-            for (int i=1; i<count; ++i)
-                trim(i*pitch-high[t], .16f, pierDepth, high.y, slate);
-            if (a == X) for (float k : {-1.f,1.f})
-                trim(k*(high[t]-pierDepth/2), pierDepth/2, pierDepth, high.y, slate);
-            clusters[group++] = {first,size};
-            bank(a,wall,-s,high.y-1.4f,.18f,pitch,pitch-.64f,count,cyan*6.6f);
-            bank(a,wall,-s,.7f,.22f,pitch,pitch-.96f,count,amber*5.8f);
-        }
-        int first = size;
-        for (float z : {-15.f,-5.f,5.f,15.f})
-            box({low.x,trussBottom,z-.09f},{high.x,high.y-.45f,z+.09f},steel);
-        for (float x : {-21.f,21.f})
-            box({x-.09f,high.y-.75f,low.z},{x+.09f,high.y-.41f,high.z},steel);
-        for (float z : {-10.f,0.f,10.f}) {
-            box({-25.f,high.y-.04f,z-1.25f},{25.f,high.y,z+1.25f},deck);
-            bank(Y,high.y-.04f,-1,z,2.5f,51,50,1,white*12.f);
-        }
-        clusters[group] = {first,size};
-    }
-
-    // Push out through an exposed face, never through the room shell.
-    Vec openPoint(Vec p) const {
-        constexpr float gap = .005f;
-        for (int pass=0; pass<size; ++pass) {
-            bool clear = true;
-            for (int i=0; i<size; ++i) {
-                const auto& [l,h,rho] = solids[i];
-                if (p.x < l.x || p.x > h.x || p.y < l.y || p.y > h.y ||
-                    p.z < l.z || p.z > h.z) continue;
-                float best = 100;
-                Vec q = p;
-                for (int a : {X,Y,Z}) for (float v : {l[a]-gap,h[a]+gap}) {
-                    float dist = std::abs(v-p[a]);
-                    if (v > low[a] && v < high[a] && dist < best) {
-                        best = dist;
-                        q = p;
-                        q[a] = v;
-                    }
-                }
-                p = q;
-                clear = false;
+    struct Group { Box bounds; int first, last; };
+    std::array<Group,4> groups{};
+    std::array<Box,88> solids{};
+    std::array<Lamp,8> lamps{};
+    Scene() {
+        int count=0, g=0, l=0;
+        for (int axis : {X,Z}) for (float side : {-1.f,1.f}) {
+            int along = axis == X ? Z : X;
+            Vec center{};
+            center[axis] = side*high[axis];
+            Vec extent{31,14,21};
+            extent[axis] = 1;
+            auto& group = groups[g++];
+            group = {{center-extent,center+extent,{}},count,count};
+            for (float u=-high[along]; u<high[along]; u+=5) {
+                center[along] = -side*u;
+                bool tower = u == 0 || u == -high[along];
+                // The two wall pairs run in opposite winding directions.
+                if (axis == X) center[along] *= -1;
+                auto box = [&](float half, float bottom, float top, float depth, Vec rho) {
+                    Vec radius{half,0,half};
+                    radius[axis] = depth;
+                    solids.at(count++) = {center-radius+Vec{0,bottom,0}, center+radius+Vec{0,top,0},rho};
+                };
+                box(.305f,0,.48f,.305f,asphalt);
+                float w = tower ? .22f : .16f;
+                box(w,.48f,tower ? 13.4f : 2.2f,w,titanium);
+                if (!tower) continue;
+                box(.875f,13.4f,13.94f,.42f,asphalt);
+                Vec aim{-.49f*center.x/high.x,-1,-.49f*center.z/high.z};
+                lamps.at(l++) = {center+Vec{0,13.36f,0}+Vec{aim.x,0,aim.z}*.64f,unit(aim)};
             }
-            if (clear) return p;
+            group.last = count;
         }
-        throw std::runtime_error("No open sample location");
+    }
+
+    Vec openPoint(Vec p) const {
+        for (const auto& group : groups) {
+            if (p.x < group.bounds.lo.x || p.x > group.bounds.hi.x ||
+                p.z < group.bounds.lo.z || p.z > group.bounds.hi.z) continue;
+            for (int i=group.first; i<group.last; ++i) {
+                const Box& b = solids[i];
+                if (p.x < b.lo.x || p.x > b.hi.x || p.y < b.lo.y || p.y > b.hi.y ||
+                    p.z < b.lo.z || p.z > b.hi.z) continue;
+                int a = std::abs(p.x)>29 ? X : Z;
+                p[a] = p[a]>0 ? b.lo[a]-.002f : b.hi[a]+.002f;
+            }
+        }
+        return p;
     }
 };
-
-constexpr Scene scene;
-static_assert(scene.lightCount == bankCount);
-struct Hit { Vec p, rho; float distance, sign; int axis; };
+const Scene scene;
 
 struct Ray {
     Vec p, inv;
@@ -176,228 +129,62 @@ struct Ray {
         1/(d.x == 0 ? 1e-20f : d.x), 1/(d.y == 0 ? 1e-20f : d.y),
         1/(d.z == 0 ? 1e-20f : d.z)} {}
 
-    // Branchless slabs. The origin is always outside the opaque geometry.
     float entry(const Box& b) const {
         Vec a = (b.lo-p)*inv, c = (b.hi-p)*inv;
         float near = std::max(std::min(a.x,c.x),std::max(std::min(a.y,c.y),std::min(a.z,c.z)));
         float far = std::min(std::max(a.x,c.x),std::min(std::max(a.y,c.y),std::max(a.z,c.z)));
-        return near <= far && near > 0 ? near : 1e30f;
+        return near <= far && far > 0 ? near : 1e30f;
     }
 
-    // Cull entire clusters using the bounding box of the finite ray segment.
-    template<bool shadow>
-    int intersect(Vec end, float& t) const {
+    int intersect(float& t) const {
         int id = -1;
-        auto visit = [&](int g) {
-            auto [first,last] = scene.clusters[g];
-            for (int i=first; i<last; ++i) {
+        for (auto& group : scene.groups) {
+            if (entry(group.bounds) >= t) continue;
+            for (int i=group.first; i<group.last; ++i) {
                 float v = entry(scene.solids[i]);
-                if (v < t) {
-                    if constexpr (shadow) return true;
-                    t = v;
-                    id = i;
-                }
+                if (v>0 && v<t) { t=v; id=i; }
             }
-            return false;
-        };
-        if ((std::min(p.x,end.x) <= low.x+pierDepth && visit(0)) ||
-            (std::max(p.x,end.x) >= high.x-pierDepth && visit(1)) ||
-            (std::min(p.z,end.z) <= low.z+pierDepth && visit(2)) ||
-            (std::max(p.z,end.z) >= high.z-pierDepth && visit(3)) ||
-            (std::max(p.y,end.y) >= trussBottom && visit(4))) return 0;
+        }
         return id;
     }
 };
 
-int minAxis(Vec t) { return t.x < t.y ? (t.x < t.z ? X : Z) : (t.y < t.z ? Y : Z); }
+struct Hit { Vec p, rho; float distance, sign; int axis; };
 Hit trace(Vec p, Vec d) {
     Ray ray(p,d);
-    Vec outer{d.x<0 ? low.x : high.x, d.y<0 ? low.y : high.y, d.z<0 ? low.z : high.z};
-    Vec far = (outer-p)*ray.inv;
-    int axis = minAxis(far);
-    float t = far[axis];
-    int id = ray.intersect<false>(p+d*t,t);
-    Vec q = p+d*t, rho = slate;
-    if (id >= 0) {
-        const Box& b = scene.solids[id];
-        Vec a = (b.lo-p)*ray.inv, c = (b.hi-p)*ray.inv;
-        axis = minAxis({-std::min(a.x,c.x),-std::min(a.y,c.y),-std::min(a.z,c.z)});
-        rho = b.rho;
-        q[axis] = d[axis] < 0 ? b.hi[axis] : b.lo[axis];
-    } else {
-        q[axis] = outer[axis];
-        if (axis == Y) {
-            rho = deck;
-            if (d.y < 0) {
-                float u = q.x/panelX, v = q.z/panelZ;
-                float seam = std::min(std::abs(u-std::round(u)),std::abs(v-std::round(v)));
-                rho = concrete * (seam < .006f ? .78f : 1.f);
-            }
-        }
-    }
-    float sign = d[axis] < 0 ? 1.f : -1.f;
-    q[axis] += sign*epsilon;
-    return {q,rho,t,sign,axis};
+    float t = d.y<0 ? -p.y*ray.inv.y : 1e6f;
+    Vec q = p+d*t;
+    if (std::abs(q.x)>high.x || std::abs(q.z)>high.z) t=1e6f;
+    int id = ray.intersect(t);
+    if (id<0) return {{q.x,epsilon,q.z},asphalt,t,1,Y};
+    const Box& b = scene.solids[id];
+    Vec a = (b.lo-p)*ray.inv, c = (b.hi-p)*ray.inv;
+    int axis = X;
+    for (int k : {Y,Z}) if (std::min(a[k],c[k])>std::min(a[axis],c[axis])) axis=k;
+    float sign = d[axis]<0 ? 1.f : -1.f;
+    q = p+d*t;
+    q[axis] = (sign>0 ? b.hi[axis] : b.lo[axis])+sign*epsilon;
+    return {q,b.rho,t,sign,axis};
 }
 
-// Primary next-event estimation: sample a transverse coordinate on a strip,
-// then integrate *all* shadow rays along that line. Clipping the ray fan
-// against a box's other two slabs gives a t interval. Projecting the box
-// through that interval gives its exact shadow on the line.
-struct Interval { float lo, hi; };
-
-// Keep only possible blockers, transformed to the bank's local axes.
-// All transverse strata and all rectangles in a bank reuse this clipping.
-struct Fan {
-    struct Clip { float near, far, bottom, top, left, right; };
-    std::array<Clip,maxSolids> clips;
-    int count = 0;
-    float h;
-
-    Fan(Vec p, const Bank& b) : h(b.plane-p[b.axis]) {
-        int a = b.axis, u = b.along, v = b.across;
-        float invH = 1/h;
-        float bottom = std::min(0.f,b.center-p[v]-.5f*b.span);
-        float top = std::max(0.f,b.center-p[v]+.5f*b.span);
-        float left = std::min(0.f,b.start(0)-p[u]);
-        float right = std::max(0.f,b.end(b.count-1)-p[u]);
-        for (int i=0; i<scene.size; ++i) {
-            const Box& box = scene.solids[i];
-            float t0 = (box.lo[a]-p[a])*invH, t1 = (box.hi[a]-p[a])*invH;
-            float near = std::max(1e-12f,std::min(t0,t1));
-            float far = std::min(1.f,std::max(t0,t1));
-            if (near >= far || near >= 1-1e-6f) continue;
-            float l = box.lo[u]-p[u], r = box.hi[u]-p[u];
-            float lo = box.lo[v]-p[v], hi = box.hi[v]-p[v];
-            if (lo > top || hi < bottom || l > right || r < left) continue;
-            clips[count++] = {near,far,lo,hi,l,r};
-        }
+// Explicit next-event estimation keeps small bright fixtures out of the
+// random sky samples. Integrate all eight narrow, inward-canted lobes.
+Vec direct(Vec p, int axis, float sign, bool sphere) {
+    float sum=0;
+    for (const auto& lamp : scene.lamps) {
+        Vec d = lamp.p-p;
+        float r2=dot(d,d), invR=1/std::sqrt(std::max(.001f,r2));
+        float cosTheta = sphere ? .25f : d[axis]*sign*invR;
+        float spot = fade((-dot(d,lamp.axis)*invR-.77f)*4.6f);
+        if (cosTheta<=0 || spot<=0) continue;
+        float t = .9999f;
+        if (Ray(p,d).intersect(t)<0) sum+=cosTheta*spot*spot*380.f/(pi*(r2+.8f));
     }
-};
-
-template<bool sphere>
-double visibleLine(const Fan& fan, float dy, float offset, float left, float right) {
-    float h = fan.h;
-    float invV = 1/(offset == 0 ? 1e-20f : offset);
-    std::array<Interval,maxSolids> shadows;
-    int n = 0;
-    for (int i=0; i<fan.count; ++i) {
-        const auto& box = fan.clips[i];
-        float s0 = box.bottom*invV, s1 = box.top*invV;
-        float near = std::max(box.near,std::min(s0,s1));
-        float far = std::min(box.far,std::max(s0,s1));
-        if (near >= far) continue;
-        float l = box.left, r = box.right;
-        l /= l < 0 ? near : far;
-        r /= r > 0 ? near : far;
-        if (r <= left || l >= right) continue;
-        if (l <= left && r >= right) return 0;
-        int j = n++;
-        while (j && shadows[j-1].lo > l) {
-            shadows[j] = shadows[j-1];
-            --j;
-        }
-        shadows[j] = {l,r};
-    }
-
-    // Antiderivatives of 1/r^3 (sphere) and 1/r^4 (cosine receiver).
-    double d2 = double(h)*h + double(offset)*offset;
-    double invD = 1/std::sqrt(d2);
-    auto integral = [&](double x) {
-        if constexpr (sphere) return x/std::sqrt(x*x+d2);
-        return x/(x*x+d2) + std::atan(x*invD)*invD;
-    };
-    double sum = 0;
-    for (int i=0; i<n; ++i) {
-        if (shadows[i].lo > left) sum += integral(shadows[i].lo)-integral(left);
-        left = std::max(left,shadows[i].hi);
-        if (left >= right) break;
-    }
-    if (left < right) sum += integral(right)-integral(left);
-    double scale = sphere ? 1/(4*pi) : dy/(2*pi);
-    return std::max(0.,sum*std::abs(h)*scale/d2);
+    return lampColor*sum;
 }
 
-template<bool sphere>
-Vec primaryLighting(Vec p, Pcg32& rng) {
-    Vec result{};
-    for (const Bank& light : scene.banks) {
-        if ((p[light.axis]-light.plane)*light.sign <= 0) continue;
-        Fan fan(p,light);
-        // Denser transverse sampling for the wider overhead strips.
-        int strata = (light.axis == Y ? 48 : 4) * (sphere ? probeSpp : floorSpp)/256;
-        double sum = 0;
-        for (int i=0; i<light.count; ++i) {
-            float l = light.start(i)-p[light.along], r = light.end(i)-p[light.along];
-            for (int j=0; j<strata; ++j) {
-                float offset = light.center-p[light.across] + ((j+rng.uniform())/strata-.5f)*light.span;
-                float dy = light.axis == Y ? fan.h : offset;
-                sum += visibleLine<sphere>(fan,dy,offset,l,r);
-            }
-        }
-        result = result + light.emission*float(sum*light.span/strata);
-    }
-    return result;
-}
-
-// At a path vertex, select a bank by its approximate projected solid angle.
-// Use the center line only for selection; the sample PDF uses the actual
-// offset. The CDF along a line is proportional to x / sqrt(x*x + d*d).
-Vec direct(const Hit& hit, float select, float across, float along) {
-    float weights[bankCount];
-    float total = 0;
-    Vec p = hit.p;
-    // Contiguous groups share a local frame. Approximate the angular
-    // length by a softened inverse square falloff beyond the endpoints.
-    auto weigh = [&](int begin, int end, int a, int u, int v) {
-        for (int i=begin; i<end; ++i) {
-            const Bank& b = scene.banks[i];
-            float h = b.plane-p[a], offset = b.center-p[v];
-            float half = b.end(b.count-1);
-            float facing = hit.axis == a ? h*hit.sign :
-                           hit.axis == v ? offset*hit.sign+.5f*b.span :
-                           half-p[u]*hit.sign;
-            float over = std::max(std::abs(p[u])-half,0.f);
-            float d2 = h*h+offset*offset+.08f*b.span*b.span+2*over*over;
-            float cosine = hit.axis == u ? .55f : facing/std::sqrt(d2);
-            float w = h*b.sign < 0 && facing > 0 ? b.power*std::abs(h)*cosine/d2 : 0;
-            weights[i] = w;
-            total += w;
-        }
-    };
-    weigh(0,4,X,Z,Y);
-    weigh(4,8,Z,X,Y);
-    weigh(8,11,Y,X,Z);
-    float target = select*total;
-    int id = 0;
-    while (id < bankCount && target >= weights[id]) target -= weights[id++];
-    if (id == bankCount) return {};
-    const Bank& b = scene.banks[id];
-    float h = b.plane-p[b.axis];
-    float v = b.center-p[b.across] + (across-.5f)*b.span;
-    float l = b.start(0)-p[b.along], r = b.end(b.count-1)-p[b.along];
-    float d2 = h*h+v*v;
-    float first = l/std::sqrt(d2+l*l), last = r/std::sqrt(d2+r*r);
-    float s = first + along*(last-first);
-    if (std::abs(s) >= 1) return {};
-    float dist = std::sqrt(d2/(1-s*s));
-    float u = std::clamp(s*dist,l,r);
-    if (!b.lit(p[b.along]+u)) return {};
-    Vec delta{};
-    delta[b.axis] = h;
-    delta[b.across] = v;
-    delta[b.along] = u;
-    float cosine = hit.sign*delta[hit.axis]/dist;
-    if (cosine <= 0) return {};
-    float t = 1-1e-5f;
-    if (Ray(p,delta).intersect<true>(p+delta,t) >= 0) return {};
-    float factor = cosine*std::abs(h)*b.span*(last-first)*total/(pi*d2*weights[id]);
-    return limit(b.emission*factor);
-}
-
-// Randomly shifted low-discrepancy samples. Only the shifts and the
-// transverse strata depend on the texel, never on thread scheduling.
-constexpr int dimensions = 5*bounces;
+// Randomly shifted low-discrepancy samples. Only the shifts depend on the texel, never on thread scheduling.
+constexpr int dimensions = 2*(bounces+1);
 using Sample = std::array<float,dimensions>;
 std::array<Sample,probeSpp> sequence;
 
@@ -406,16 +193,16 @@ struct Rotation {
     float c, s;
     explicit Rotation(float turns = 0) : c(std::cos(2*pi*turns)), s(std::sin(2*pi*turns)) {}
 };
-std::array<std::array<Rotation,bounces>,probeSpp> azimuth;
+std::array<std::array<Rotation,bounces+1>,probeSpp> azimuth;
 
 void initSequence() {
-    constexpr int primes[] = {2,3,5,7,11,13,17,19,23,29,31,37,41,43,47};
+    constexpr int primes[] = {2,3,5,7,11,13,17,19};
     for (int i=0; i<probeSpp; ++i) for (int k=0; k<dimensions; ++k) {
         int base = primes[k];
         float value = 0, scale = 1.f/base;
         for (int n=i+1; n; n/=base, scale/=base) value += scale*(n%base);
         sequence[i][k] = value;
-        if (k%5 == 1) azimuth[i][k/5] = Rotation(value);
+        if (k%2 == 1) azimuth[i][k/2] = Rotation(value);
     }
 }
 
@@ -432,43 +219,6 @@ Vec direction(float r, Rotation angle, Rotation shift, int axis, float sign, boo
 struct Pixel { Vec rgb; float alpha; };
 static_assert(sizeof(Pixel) == 16 && std::numeric_limits<float>::is_iec559);
 static_assert(std::endian::native == std::endian::little);
-
-template<bool sphere>
-Pixel bake(Vec p, int index) {
-    constexpr int spp = sphere ? probeSpp : floorSpp;
-    p = scene.openPoint(p);
-    Pcg32 rng(index);
-    Vec lighting = primaryLighting<sphere>(p,rng);
-    Sample shift;
-    for (float& x : shift) x = rng.uniform();
-    std::array<Rotation,bounces> rotate;
-    for (int k=0; k<bounces; ++k) rotate[k] = Rotation(shift[5*k+1]);
-    Vec sum{};
-    int open = 0;
-    for (int i=0; i<spp; ++i) {
-        auto sample = [&](int k) {
-            float x = sequence[i][k]+shift[k];
-            return x >= 1 ? x-1 : x;
-        };
-        Vec origin = p, throughput{1,1,1};
-        int axis = Y;
-        float sign = 1;
-        for (int bounce=0; bounce<bounces; ++bounce) {
-            int k = 5*bounce;
-            Vec d = direction(sample(k),azimuth[i][bounce],rotate[bounce],axis,sign,sphere && bounce == 0);
-            Hit hit = trace(origin,d);
-            if (!bounce && hit.distance > 1.2f) ++open;
-            // Only reflected radiance here. All emission, including light
-            // visible from the receiver itself, is accounted for by NEE.
-            throughput = throughput*hit.rho;
-            sum = sum + throughput*direct(hit,sample(k+2),sample(k+3),sample(k+4));
-            origin = hit.p;
-            axis = hit.axis;
-            sign = hit.sign;
-        }
-    }
-    return {lighting + sum*(1.f/spp),float(open)/spp};
-}
 
 using Material = std::array<std::uint8_t,4>;
 static_assert(sizeof(Material) == 4);
@@ -492,35 +242,189 @@ float noise(float x, float y, uint32_t salt) {
                      std::lerp(value(0,1),value(1,1),u),v);
 }
 
+// Equirectangular, +Y up. Keep the sky-only buffer for path escapes:
+// tower light is sampled explicitly, and must not be integrated twice.
+std::array<Vec,envW*envH> dome;
+Vec skyIrradiance{};
+Vec skyLookup(Vec d) {
+    int x = int((.5f+std::atan2(d.z,d.x)/(2*pi))*envW) % envW;
+    int y = int((.5f+std::asin(std::clamp(d.y,-1.f,1.f))/pi)*envH);
+    return dome[std::clamp(y,0,envH-1)*envW+x];
+}
+
+float volumeNoise(Vec p, uint32_t seed3) {
+    int layer = int(std::floor(p.y));
+    auto slice = [&](int y) { return noise(p.x,p.z,seed3+uint32_t(y)*2654435761u); };
+    return std::lerp(slice(layer),slice(layer+1),fade(p.y-layer));
+}
+float cloud(Vec p, int layer) {
+    float h = p.y;
+    p.x += .54f*noise(p.x*.71f,p.z*.71f,13);
+    p.z += .49f*noise(p.x*.66f,p.z*.66f,14);
+    float density = -.09f-.58f*(2*h-1)*(2*h-1);
+    float amplitude = .68f;
+    for (int i=0; i<5; ++i) {
+        density += amplitude*volumeNoise(p,31+layer*7+i);
+        p = {1.76f*p.x-1.09f*p.z,2.04f*p.y,1.09f*p.x+1.76f*p.z};
+        amplitude *= .53f;
+    }
+    return fade((density+.21f)*2.5f);
+}
+
+Vec atmosphere(Vec d) {
+    // A downward ray escaping the finite deck sees the lower cloud bank.
+    if (d.y<0) return blend({.31f,.42f,.62f},{.074f,.113f,.19f},fade(-d.y*2));
+    const Vec sun = unit({.79f,.068f,.61f}), moon = unit({-2.4f,7,-1.8f});
+    float mu = dot(d,sun), h = d.y;
+    // Optical depth of a curved, thin atmosphere, in vertical columns.
+    float air = 1/std::sqrt(h*h+.003f);
+    Vec optical = Vec{.048f,.106f,.21f}*air;
+    Vec trans{std::exp(-optical.x),std::exp(-optical.y),std::exp(-optical.z)};
+    float rayleigh = .75f*(1+mu*mu);
+    constexpr float g = .78f;
+    float mie = (1-g*g)/std::pow(1+g*g-2*g*mu,1.5f);
+    Vec warm{1,.37f,.113f};
+    Vec sky = (Vec{1,1,1}-trans)*(rayleigh*.31f) + Vec{.016f,.046f,.101f};
+    sky = sky + warm*((.065f*mie+.46f)*std::exp(-h*5.f));
+    sky = sky + warm*(7*std::exp(410*(mu-1))+12*fade((mu-.99986f)/.00008f));
+    sky = sky + lampColor*(1.35f*std::exp(22*(dot(d,moon)-1)));
+    Vec scatter{};
+    float through = 1;
+    for (int layer=0; layer<2; ++layer) {
+        for (int j=0; j<12 && through>.005f; ++j) {
+            float f = (j+.5f)/12, dist = (1.25f+layer*1.6f+.52f*f)/(h+.12f);
+            Vec q{d.x*dist,f,d.z*dist};
+            float rho = cloud(q,layer);
+            if (rho<=0) continue;
+            float light = std::exp(-2.8f*cloud(q+sun*.21f,layer));
+            Vec source = Vec{.054f,.083f,.15f} + lampColor*(f*f*.37f);
+            source = source + warm*(light*(.16f+.075f*mie));
+            float opacity = 1-std::exp(-rho*.24f/(.32f+h));
+            scatter = scatter + source*(through*opacity);
+            through *= 1-opacity;
+        }
+    }
+    return blend(sky,scatter+sky*through,fade(h*12));
+}
+
+void environment(std::span<Pixel> env) {
+    Vec integral{};
+    for (int y=0; y<envH; ++y) for (int x=0; x<envW; ++x) {
+        float phi = ((x+.5f)/envW-.5f)*2*pi, theta = ((y+.5f)/envH-.5f)*pi;
+        Vec d{std::cos(theta)*std::cos(phi),std::sin(theta),std::cos(theta)*std::sin(phi)};
+        Vec color = atmosphere(d);
+        dome[y*envW+x] = color;
+        if (d.y<0) color = blend(color,asphalt*.42f,fade(-d.y*28));
+        // Exact projected solid angle of this lat-long cell on a horizontal plane.
+        if (d.y>0) integral = integral + color*(std::sin(2*theta)*std::sin(pi/envH)/envW);
+        for (const auto& lamp : scene.lamps) {
+            Vec delta = d-unit(lamp.p-Vec{0,1,0});
+            float r = dot(delta,delta)+2*delta.y*delta.y;
+            color = color + lampColor*(22*std::exp(-1200*r)+1.8f*std::exp(-140*r));
+        }
+        env[y*envW+x] = {color,1};
+    }
+    skyIrradiance = integral;
+}
+
+template<bool sphere>
+Pixel bake(Vec p, int index) {
+    constexpr int spp = sphere ? probeSpp : floorSpp;
+    p = scene.openPoint(p);
+    Pcg32 rng(index);
+    Sample shift;
+    for (float& x : shift) x = rng.uniform();
+    std::array<Rotation,bounces+1> rotate;
+    for (int k=0; k<=bounces; ++k) rotate[k] = Rotation(shift[2*k+1]);
+    Vec sum{};
+    float open = 0;
+    for (int i=0; i<spp; ++i) {
+        Vec origin = p, throughput{1,1,1};
+        int axis = Y;
+        float sign = 1;
+        // First ray measures incident radiance, then up to three diffuse
+        // reflections. Cosine PDFs cancel the Lambertian cosine / pi.
+        for (int bounce=0; bounce<=bounces; ++bounce) {
+            int k = 2*bounce;
+            float u = sequence[i][k]+shift[k];
+            Vec d = direction(u>=1 ? u-1 : u,azimuth[i][bounce],rotate[bounce],axis,sign,sphere && bounce == 0);
+            Hit hit = trace(origin,d);
+            if (!bounce) open += fade(hit.distance/1.35f);
+            // Control variate: integrate the unoccluded dome once. Only
+            // sample the difference on paths blocked by architecture.
+            if constexpr (!sphere) {
+                if (!bounce) {
+                    if (hit.distance>1e5f) break;
+                    sum = sum - skyLookup(d);
+                }
+            }
+            if (hit.distance>1e5f) {
+                sum = sum + throughput*skyLookup(d);
+                break;
+            }
+            if (bounce==bounces) break;
+            throughput = throughput*hit.rho;
+            origin = hit.p;
+            axis = hit.axis;
+            sign = hit.sign;
+            sum = sum + throughput*direct(origin,axis,sign,false);
+        }
+    }
+    Vec lighting = direct(p,Y,1,sphere)+sum*(1.f/spp);
+    if constexpr (!sphere) lighting = lighting + skyIrradiance;
+    return {lighting,open/spp};
+}
+
 Material material(float x, float z) {
-    // Forty panels on each axis; use world-space derivatives to account
-    // for the non-square texels. Preserve a crisp two-texel beveled joint.
-    float u = x/panelX, v = z/panelZ;
-    float tile = noise(std::floor(u),std::floor(v),1);
-    struct SampledSurface { float height, seam, grain, brush; };
-    auto relief = [](float s, float t) {
-        float edge = std::min(std::abs(s-std::round(s)),std::abs(t-std::round(t)));
-        float seam = std::max(0.f,1-edge*18);
-        float grain = noise(s*32-.5f,t*32-.5f,2);
-        float brush = noise(s*3,t*32-.5f,3);
-        float pits = std::max(0.f,-grain-.65f);
-        float depth = .0022f*grain + .0028f*brush - .006f*pits - .012f*seam*seam;
-        return SampledSurface{depth,seam,grain,brush};
+    // Everything below is in metres; normals use independent world-space
+    // derivatives rather than assuming a square texel on the 3:2 deck.
+    auto edge = [](float s, float pitch) { return std::abs(s-pitch*std::round(s/pitch)); };
+    auto relief = [&](float s, float t) {
+        float u=.8f*s+.6f*t, v=.8f*t-.6f*s;
+        float stone = noise(s*7,t*7,2)*.38f + noise(16*u,16*v,3)*.64f
+                    + noise(31*s,31*t,4)*.48f;
+        float brush = noise(2.2f*s,23*t,5);
+        float joint = fade(1-std::min(edge(s,panelX),edge(t,panelZ))/.05f);
+        return .004f*stone+.0016f*brush-.007f*joint-.004f*fade((-stone-.43f)*3);
     };
-    constexpr float delta = .5f/32;
-    float dx = (relief(u-delta,v).height-relief(u+delta,v).height)/(2*delta*panelX);
-    float dz = (relief(u,v-delta).height-relief(u,v+delta).height)/(2*delta*panelZ);
-    auto [depth,seam,grain,brush] = relief(u,v);
+    constexpr float delta = .018f;
+    float dx = (relief(x-delta,z)-relief(x+delta,z))/(2*delta);
+    float dz = (relief(x,z-delta)-relief(x,z+delta))/(2*delta);
     float inv = .5f/std::sqrt(1+dx*dx+dz*dz);
-    float wear = std::max(0.f,noise(1.7f*u,1.7f*v,4)+.3f*grain-.3f);
-    float mask = seam*(1.30f+.20f*grain) + .45f*wear;
-    float roughness = .53f+.08f*tile+.08f*grain+.06f*brush+.23f*seam-.16f*wear;
-    auto byte = [](float f) { return std::uint8_t(std::clamp(f,0.f,1.f)*255+.5f); };
-    return {byte(.5f+dx*inv),byte(.5f+dz*inv),byte(roughness),byte(mask)};
+
+    float grain = noise(x*19,z*24,6);
+    float warp = noise(x*.68f,z*.68f,7);
+    float grade = noise(.31f*x+.27f*warp,.32f*z,8)+.51f*noise(x*.85f,z*.91f,9)
+                + .24f*noise(2.7f*x,2.7f*z,10)+.11f*noise(8*x,8*z,11);
+    float ex=edge(x,panelX), ez=edge(z,panelZ);
+    float seam = fade(1-std::min(ex,ez)/.054f);
+    float fault = noise(.46f*x,.46f*z,12)+.12f*noise(x*3,z*3,13)+.04f*grain;
+    float crack = fade(1-std::abs(fault)*24)*fade(3*warp);
+    float skid=0;
+    for (int i=0; i<4; ++i) {
+        float u=x-3.9f*i+6, v=z+2.6f*i-4;
+        float radius=std::sqrt(u*u+v*v);
+        float track=std::abs(std::abs(radius-6.5f-i*1.8f)-.29f);
+        skid += fade((.11f-track)*19)*fade(1.1f*warp+.44f+.24f*grain);
+    }
+    // Packed B: rougher high spots drain first. Low spots are smoother
+    // under traffic and flood together when the shader raises the waterline.
+    float rough=.59f+.17f*grade+.054f*grain+.09f*seam-.051f*skid;
+    float wear=std::min(.8f,.44f*seam+.49f*crack+.38f*skid+.13f*std::abs(grain));
+    if (ex<.165f && ez<.145f) {
+        float bx=ex-.102f, bz=ez-.082f;
+        float bolt=fade((.044f-std::sqrt(bx*bx+bz*bz))/.029f);
+        wear=.86f+.14f*bolt;
+        rough=.32f+.1f*grain+.28f*bolt;
+        inv*=.25f;
+    }
+    auto byte = [](float f) { return std::uint8_t(sat(f)*255+.5f); };
+    return {byte(.5f+dx*inv),byte(.5f+dz*inv),byte(rough),byte(wear)};
 }
 
 void render(std::span<Pixel> floor, std::span<Pixel> probes,
-            std::span<Material> pbr, unsigned threads) {
+            std::span<Material> pbr, std::span<Pixel> env, unsigned threads) {
+    environment(env);
     initSequence();
     std::atomic<int> next{0};
     std::vector<std::jthread> workers;
@@ -528,13 +432,21 @@ void render(std::span<Pixel> floor, std::span<Pixel> probes,
     for (unsigned t=0; t<threads; ++t) workers.emplace_back([&] {
         for (;;) {
             int row = next.fetch_add(1,std::memory_order_relaxed);
-            if (row >= height+ny*nz) break;
+            if (row >= height+ny*nz+materialSize) break;
+            if (row >= height+ny*nz) {
+                int v = row-height-ny*nz;
+                float z = low.z+(v+.5f)/materialSize*(high.z-low.z);
+                for (int u=0; u<materialSize; ++u) {
+                    float x = low.x+(u+.5f)/materialSize*(high.x-low.x);
+                    pbr[v*materialSize+u] = material(x,z);
+                }
+                continue;
+            }
             if (row < height) {
                 float z = low.z + (row+.5f)/height*(high.z-low.z);
                 for (int u=0; u<width; ++u) {
                     float x = low.x + (u+.5f)/width*(high.x-low.x);
                     int i = row*width+u;
-                    pbr[i] = material(x,z);
                     floor[i] = bake<false>({x,.005f,z},i);
                 }
             } else {
@@ -621,7 +533,7 @@ std::string stats(std::span<const Pixel> data, const char* alpha) {
         << "      \"mean_rgb\": [" << sum[0]/data.size() << ", " << sum[1]/data.size()
         << ", " << sum[2]/data.size() << "],\n"
         << "      \"min_" << alpha << "\": " << minA << ", \"max_" << alpha << "\": " << maxA
-        << ", \"nan_count\": 0\n    }";
+        << ", \"nan_count\": 0, \"inf_count\": 0\n    }";
     return out.str();
 }
 
@@ -639,17 +551,21 @@ int main() try {
     auto start = Clock::now();
     unsigned threads = std::max(1u,std::thread::hardware_concurrency());
     std::vector<Pixel> floor(width*height), probes(nx*ny*nz);
-    std::vector<Material> pbr(width*height);
-    render(floor,probes,pbr,threads);
+    std::vector<Material> pbr(materialSize*materialSize);
+    std::vector<Pixel> env(envW*envH);
+    render(floor,probes,pbr,env,threads);
+    auto floorStats = stats(floor,"ao"), probeStats = stats(probes,"vis");
+    auto envStats = stats(env,"alpha");
+    auto panorama = std::as_bytes(std::span(env));
+    auto envHash = sha256(panorama);
+    writeFile("bay_env_ibl.bin",panorama.data(),panorama.size());
     auto surface = std::as_bytes(std::span(pbr));
     auto pbrHash = sha256(surface);
     writeFile("bay_floor_pbr.bin",surface.data(),surface.size());
-    auto floorStats = stats(floor,"ao"), probeStats = stats(probes,"vis");
     auto pixels = std::as_bytes(std::span(floor)), cells = std::as_bytes(std::span(probes));
     auto floorHash = sha256(pixels), probeHash = sha256(cells);
     writeFile("bay_lightmap.bin",pixels.data(),pixels.size());
     writeFile("bay_probes.bin",cells.data(),cells.size());
-    double ms = std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     std::ostringstream meta;
     meta << std::fixed << std::setprecision(2) << R"({
   "generator": "tools/bake_gi.cpp",
@@ -672,14 +588,26 @@ int main() try {
   },
   "floor_pbr": {
     "file": "bay_floor_pbr.bin",
-    "width": )" << width << R"(, "height": )" << height << R"(,
+    "width": )" << materialSize << R"(, "height": )" << materialSize << R"(,
     "channels": 4, "format": "RGBA8",
     "bytes": )" << surface.size() << R"(,
     "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "normal_xy": "RG * 2 - 1; tangent +X, bitangent +Z",
     "roughness": "B", "seam_wear": "A",
-    "panel_m": [1.5, 1.0],
+    "puddle_mask": "low B floods first; exclude bolt plates above A=0.83",
+    "panel_m": [)" << panelX << ", " << panelZ << R"(],
+    "stats": {"nan_count": 0, "inf_count": 0},
     "sha256": ")" << pbrHash << R"("
+  },
+  "env_ibl": {
+    "file": "bay_env_ibl.bin",
+    "width": )" << envW << R"(, "height": )" << envH << R"(,
+    "channels": 4, "format": "RGBA32F",
+    "bytes": )" << panorama.size() << R"(,
+    "projection": "equirectangular_linear_hdr",
+    "uv_mapping": "u=0.5+atan2(z,x)/(2*pi), v=0.5+asin(y)/pi",
+    "stats": )" << envStats << R"(,
+    "sha256": ")" << envHash << R"("
   },
   "probes": {
     "file": "bay_probes.bin",
@@ -688,6 +616,7 @@ int main() try {
     "layout": "((z * ny + y) * nx + x) * 4",
     "bytes": )" << cells.size() << R"(,
     "samples_per_probe": )" << probeSpp << R"(,
+    "irradiance_convention": "spherical_mean_linear_hdr",
     "uvw_mapping": "u=(x+30)/60, v=y/14, w=(z+20)/40",
     "stats": )" << probeStats << R"(,
     "sha256": ")" << probeHash << R"("
@@ -696,6 +625,7 @@ int main() try {
 )";
     auto json = meta.str();
     writeFile("gi_meta.json",json.data(),json.size());
+    double ms = std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     std::cout << json;
     std::cerr << "Baked with " << threads << " threads in " << ms << " ms" << std::endl;
 } catch (const std::exception& e) {
