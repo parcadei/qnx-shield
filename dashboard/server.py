@@ -140,6 +140,9 @@ def _motion_command(key: str, value: object) -> str | None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # StreamRequestHandler applies this before writing any headers.
+    disable_nagle_algorithm = True
+
     def log_message(self, fmt: str, *args: object) -> None:
         return  # Keep terminal clean during demos
 
@@ -258,17 +261,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
             self.end_headers()
+            # wfile is unbuffered. A would-block/partial write closes just
+            # this stream; EventSource reconnects at the newest snapshot.
+            self.connection.setblocking(False)
             try:
-                # Wake on publication, not a second clock. Slow clients skip
-                # straight to the latest sample; idle writes detect disconnects.
+                # Normally wake and write immediately (plant period >= 5 ms).
+                # If a descheduled listener drains several datagrams at once,
+                # publish only the latest at the next slot, not a TCP burst.
+                # Condition.wait_for releases the UDP lock while waiting.
                 seen = -1
+                next_send = 0.0
                 while True:
                     with _lock:
                         _lock.wait_for(lambda: _rx_packets != seen, timeout=10)
+                        remaining = next_send - time.monotonic()
+                        if remaining > 0:
+                            _lock.wait_for(lambda: time.monotonic() >= next_send, timeout=remaining)
                         seen = _rx_packets
                         payload = _latest_json
                     self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                     self.wfile.flush()
+                    next_send = time.monotonic() + 0.005
             except (BrokenPipeError, ConnectionResetError, OSError):
                 self.close_connection = True
                 return

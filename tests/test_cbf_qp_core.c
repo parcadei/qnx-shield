@@ -755,6 +755,7 @@ static shield_cmd_reply_t flight_tick(cbf_shield_ctx_t *ctx, shield_filter_io_t 
     io->state.y += io->state.vy*dt;
     io->z += io->vz*dt;
     assert(io->z >= SHIELD_ARENA_Z_MIN && io->z <= SHIELD_ARENA_Z_MAX);
+    assert(io->z + 1.75 <= 36.0);
     assert(fabs(io->state.x) <= ctx->arena_half_w - ctx->robot_radius);
     assert(fabs(io->state.y) <= ctx->arena_half_h - ctx->robot_radius);
     assert(hypot(hypot(io->state.vx, io->state.vy), io->vz) <= ctx->max_speed_mps + 1e-5);

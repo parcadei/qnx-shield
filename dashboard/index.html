@@ -571,7 +571,9 @@
         touch-action: none;
       }
       #drive span {
-        margin-left: 4px;
+        letter-spacing: -1px;
+        margin-right: 3px;
+        white-space: nowrap;
       }
       #drive kbd {
         cursor: pointer;
@@ -703,15 +705,15 @@
       [hidden] {
         display: none !important;
       }
-      @media (max-width: 1320px) {
+      @media (max-width: 1370px) {
         #actions button { padding-inline: 7px; gap: 5px; }
         #actions .sep { display: none; }
       }
-      @media (max-width: 1200px) {
+      @media (max-width: 1240px) {
         #actions [data-attack] svg { display: none; }
       }
       @media (max-width: 1080px) {
-        #drive span, #actions #demo svg { display: none; }
+        #actions #demo svg { display: none; }
       }
       @media (max-width: 1150px) {
         #dock {
@@ -1200,7 +1202,7 @@
       body:not(.aerial) .flight, body:not(.aerial) .altimeter { display: none; }
       body.aerial .ground { display: none; }
       .aerial #drive { white-space: nowrap; }
-      .aerial #drive b { color: var(--muted); padding-inline: 2px; }
+      #drive .keyPair { margin-left: 4px; }
       .aerial #wreck section {
         display: flex;
         align-items: center;
@@ -1369,7 +1371,11 @@
     <footer id="dock" class="glass">
       <div class="row" id="actions">
         <div id="drive" title="Rover: WASD / Arrows drive · Drone: Arrows move/strafe, A/D turn, Q/E rise/fall">
-          <span class="ground">Arrows /</span><span class="flight">Arrows Move ·</span><kbd>W</kbd><kbd>S</kbd><b class="flight">·</b><kbd title="Turn left">A</kbd><kbd title="Turn right">D</kbd><span class="flight">Turn ·</span><kbd class="flight" title="Rise">Q</kbd><kbd class="flight" title="Fall">E</kbd><span class="flight">Alt</span>
+          <span class="ground" title="↑ ↓ Drive · ← → Turn">↑↓←→</span>
+          <span class="flight" title="↑ ↓ Fly forward / back · ← → Strafe">↑↓←→</span>
+          <kbd title="Forward">W</kbd><kbd title="Reverse">S</kbd>
+          <kbd class="keyPair" title="Turn left">A</kbd><kbd title="Turn right">D</kbd>
+          <kbd class="flight keyPair" title="Rise">Q</kbd><kbd class="flight" title="Descend">E</kbd>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -1439,6 +1445,7 @@
         groundConditions = ['DRY', 'WET', 'STORM'],
         airConditions = ['CALM', 'WIND SHEAR', 'DOWNDRAFT'],
         floorZ = 0.50, ceilingZ = bay.height, dropHeight = ceilingZ + 9, bubbleRadius = 0.60,
+        droneMaxZ = ceilingZ - 1.75, chaseMaxY = ceilingZ - .10,
         missions = ['8-Obs Swarm', 'Pincer', 'Pop-Out', '3-Pursuer', 'Billiard', 'Chatter'];
       const canvas = $('#bay'),
         dialog = $('#receipts');
@@ -2075,7 +2082,7 @@
           return ['trim', conditions[sim.cond] + ' · WIND COMPENSATED'];
         const projected = s.z + s.vz * 0.45;
         if (min(s.z, projected) < floorZ + 1 && vertical > 0.01) return ['floor', 'FLOOR LIMIT 0.5m · CLIMBING'];
-        if (max(s.z, projected) > ceilingZ - 1 && vertical < -0.01)
+        if (max(s.z, projected) > droneMaxZ - 1 && vertical < -0.01)
           return ['ceiling', 'CEILING 36.0m · DESCENDING'];
 
         const yaw = s.heading ?? rigs[1].yaw,
@@ -2183,28 +2190,34 @@
       const lerp = (a, b, f) => a + (b - a) * f;
       const wrapAngle = (a) => atan2(sin(a), cos(a));
       const tracks = { unfiltered: [], shield: [], obs: [], drops: [] };
+      let cursor, playbackRate;
       function recordPose(state, now) {
         const prev = lastSample;
         const reset =
-          !prev || state.epoch !== prev.epoch || state.veh !== prev.veh ||
+          !prev || state.qnx !== prev.qnx || state.epoch !== prev.epoch || state.veh !== prev.veh ||
           state.scen !== prev.scen || state.seq < prev.seq || state.t < prev.t;
         if (reset) {
           for (const list of Object.values(tracks)) list.length = 0;
           smoke.length = sparks.length = rings.length = 0;
           shake = 0;
         }
-        // Simulation seconds can drift from real time under QEMU. Never
-        // accumulate a playback backlog or jump the cursor to correct drift.
-        const time = now;
-        const wallGap = !reset && lastSample?.time != null ? time - lastSample.time : 0;
-        if (reset) packetGapMs = 40;
-        else if (wallGap > 0) packetGapMs = packetGapMs * 0.72 + clamp(wallGap, 15, 180) * 0.28;
+        // Arrival intervals include TCG scheduling and network stalls. Space
+        // samples by plant time, not by when EventSource dispatched them.
         const elapsed = reset ? 0 : max(0, num(state.t - prev.t));
-        lastSample = { t: state.t, seq: state.seq, scen: state.scen, veh: state.veh, epoch: state.epoch, time };
+        const time = state.qnx ? state.t * 1000 : now;
+        if (reset) {
+          cursor = time;
+          playbackRate = 0;
+        }
+        lastSample = { t: state.t, seq: state.seq, scen: state.scen, veh: state.veh,
+          epoch: state.epoch, time, arrived: now, qnx: state.qnx };
 
         function append(list = [], pose, rig) {
           const p = list.at(-1);
-          if (!p || (pose.tx == null && hypot(p.x - pose.x, p.y - pose.y, (p.z || 0) - (pose.z || 0)) > 1.5)) {
+          // A packet gap is not a teleport. Allow the distance a body
+          // can actually travel, even when the bridge skipped packets.
+          if (!p || (pose.tx == null &&
+              hypot(p.x - pose.x, p.y - pose.y, (p.z || 0) - (pose.z || 0)) > 1.5 + 12 * elapsed)) {
             list.length = 0;
             list.altitude = null;
             if (rig) {
@@ -2213,8 +2226,6 @@
               rig.position = { x: axis(pose.x), y: axis(pose.y) };
             }
           }
-          // Do not interpolate back across a severe scheduler stall.
-          if (p && time - p.time > 600) list.length = 0;
           const rate = list.length ? 1000 / max(5, time - p.time) : 0;
           list.push({
             ...pose,
@@ -2223,7 +2234,7 @@
             vy: pose.vy ?? (rate ? (pose.y - p.y) * rate : 0),
             vz: pose.vz ?? (rate ? (pose.z - p.z) * rate : 0),
           });
-          if (list.length > 12) list.shift();
+          if (list.length > 64) list.shift();
           return list;
         }
         append(tracks.unfiltered, state.unfiltered, rigs[0]);
@@ -2248,11 +2259,22 @@
           return append(best < 0 ? [] : old.splice(best, 1)[0], d);
         });
       }
-      let packetGapMs = 40;
       function renderPose(now, dt) {
         if (!lastSample) return sim;
-        // Adapt playback cushion to observed QNX/QEMU packet cadence (58 ms floor on fast hosts).
-        const at = now - clamp(packetGapMs * 1.45, 58, 240);
+        const age = now - lastSample.arrived;
+        if (lastSample.qnx) {
+          // Elastic playout: drain a fraction of the confirmed simulation
+          // time each frame. In steady state the reserve is ~180 ms of
+          // wall time at ANY guest speed. Shorter response for manual input.
+          // Smooth rate changes, not the absolute packet timestamps.
+          cursor = max(cursor, tracks.shield[0].time);
+          const reserve = lastSample.time - cursor;
+          const horizon = sim.manual ? 85 : 180;
+          playbackRate += (min(1.35, reserve / horizon) - playbackRate) * (1 - exp(-dt * 16));
+          const rate = min(playbackRate, reserve / 80);
+          cursor += dt * 1000 * rate;
+        }
+        const at = lastSample.qnx ? cursor : now - 58;
         function sample(list) {
           while (list.length > 2 && list[1].time <= at) list.shift();
           const a = list[0],
@@ -2260,8 +2282,11 @@
           const f = clamp((at - a.time) / max(1, b.time - a.time), 0, 1);
           // Hold at the last confirmed endpoint. Even one frame of
           // extrapolation can cross a wall before a bounce packet arrives.
-          const stalled = at - b.time > 100;
-          const decay = stalled ? exp(-(at - b.time - 100) / 55) : 1;
+          // Detect real outages on the wall clock even with time left in
+          // the buffer. Do not interpret a slow guest as a brake command.
+          const overdue = lastSample.qnx ? age - 350 : at - b.time - 100;
+          const stalled = overdue > 0;
+          const decay = stalled ? exp(-overdue / 55) : 1;
           const pose = {
             ...b, stalled,
             x: lerp(a.x, b.x, f),
@@ -2288,11 +2313,19 @@
         }
         function car(list, rig) {
           const pose = sample(list);
-          pose.x = boundedSpring(rig.position.x, pose.x, 28, dt);
-          pose.y = boundedSpring(rig.position.y, pose.y, 28, dt);
+          pose.x = spring(rig.position.x, pose.x, 28, dt);
+          pose.y = spring(rig.position.y, pose.y, 28, dt);
+          // Filter only the display's thrust cues. The solver, telemetry and
+          // tactical callouts still see every unsmoothed correction.
+          if (lastSample.qnx && pose.ax != null) {
+            for (const k of ['ax', 'ay', 'az']) {
+              if (pose[k] != null) pose[k] = spring(rig.position[k] ??= axis(pose[k]), pose[k], 21, dt);
+            }
+          }
           if (sim.veh) {
             if (rig.snap || !rig.position.z) rig.position.z = axis(pose.z);
-            pose.z = boundedSpring(rig.position.z, pose.z, 28, dt);
+            const top = list === tracks.shield ? droneMaxZ : ceilingZ - .25;
+            pose.z = clamp(spring(rig.position.z, pose.z, 28, dt), .25, top);
           }
           return pose;
         }
@@ -2307,7 +2340,7 @@
             // Use the same position response as the hull during fast descents.
             const p = sample(list);
             list.altitude ??= axis(p.z);
-            if (p.z > 0) p.z = boundedSpring(list.altitude, p.z, 28, dt);
+            if (p.z > 0) p.z = clamp(spring(list.altitude, p.z, 28, dt), 0, dropHeight);
             return p;
           }),
         };
@@ -2649,7 +2682,8 @@ void main(){
     if(type==18){
       // Fade only the predicted ribbon where it crosses the airframe in projection.
       vec3 center=vec3(roverPose.x,flightHeight,roverPose.y);
-      emission*=smoothstep(.115,.235,length(cross(center-eye,v)));
+      float projected=smoothstep(.115,.235,length(cross(center-eye,v)));
+      emission*=mix(projected,1.,smoothstep(.48,1.15,length(P-center)));
     }
     pixel=vec4(C,emission);return;
   }
@@ -4177,7 +4211,8 @@ void main(){
       function fly(rig, r, side, dt) {
         const dead = (side ? sim.s_hp : sim.u_hp) <= 0;
         const speed = hypot(r.vx, r.vy);
-        const course = r.heading ?? (speed > 0.24 ? atan2(r.vx, r.vy) :
+        const authority = clamp((speed - .12) / .68, 0, 1);
+        const course = r.heading ?? (authority ? atan2(r.vx, r.vy) :
           rig.snap && sim.goal && !free ? atan2(sim.goal[0]-r.x, sim.goal[1]-r.y) : rig.yaw);
         if (rig.snap) {
           rig.camera = null;
@@ -4192,8 +4227,11 @@ void main(){
         if (free && !dead) {
           rig.turnRate += (steering * manualYawRate - rig.turnRate) * (1 - exp(-dt * 16));
           rig.yaw += rig.turnRate * dt;
-        } else if (!dead && !sim.manual)
-          rig.yaw += clamp(wrapAngle(course - rig.yaw) * (1 - exp(-dt * 5)), -dt * 2.5, dt * 2.5);
+        } else if (!dead && !sim.manual) {
+          const turn = authority * clamp(wrapAngle(course - rig.yaw) * 5, -2.5, 2.5);
+          rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 12));
+          rig.yaw += rig.turnRate * dt;
+        }
         const fx = sin(rig.yaw),
           fy = cos(rig.yaw);
         const ax = r.ax * 0.045 + r.vx * 0.046,
@@ -4283,43 +4321,40 @@ void main(){
         }
       }
       function flightRibbon(rig, r) {
-        // Degree-elevate the ballistic quadratic to a cubic Bezier. Endpoint
-        // tangents v and v+aT preserve p(t) exactly, including vertical flight.
-        const T = 0.60, start = [r.x, r.z, r.y], v = [r.vx, r.vz, r.vy];
-        // Telemetry reports actuator thrust; the plant adds wind before integration.
-        const a = [r.ax + sim.wx, r.az + num(sim.wz), r.ay + sim.wy];
-        const end = add(add(start, scale(v, T)), scale(a, 0.5 * T * T));
-        const c1 = add(start, scale(v, T / 3));
-        const c2 = sub(end, scale(add(v, scale(a, T)), T / 3));
-        let last, distance = 0, nextArrow = 1.12;
-        let across = [cos(rig.yaw), 0, -sin(rig.yaw)];
+        // Integrating each midpoint velocity is exact for constant thrust.
+        // Near a stop it becomes a heading guide, not a reversing forecast.
+        const dt = .60 / 40;
+        const fx = sin(rig.yaw), fz = cos(rig.yaw);
+        const ax = r.ax + sim.wx, az = r.ay + sim.wy, lift = r.az + num(sim.wz);
+        let x = r.x, z = r.y, last, distance = 0, nextArrow = .82;
         for (let i = 0; i <= 40; i++) {
-          const u = i / 40, b = 1 - u;
-          const p = add(add(scale(start, b ** 3), scale(c1, 3 * b * b * u)),
-                        add(scale(c2, 3 * b * u * u), scale(end, u ** 3)));
-          p[0] = clamp(p[0], -halfX, halfX);
-          p[1] = clamp(p[1], floorZ, ceilingZ);
-          p[2] = clamp(p[2], -halfZ, halfZ);
-          const tangent = add(v, scale(a, u * T));
-          // Keep the strip untwisted through vertical segments and reversals.
-          if (hypot(tangent[0], tangent[2]) > 0.05) {
-            const right = unit(cross(Y, tangent));
-            across = dot(right, across) < 0 ? scale(right, -1) : right;
+          const u = i / 40, t = i * dt, mid = max(0, t - dt / 2);
+          const dx = r.vx + ax * mid, dz = r.vy + az * mid;
+          const extra = guideSpeed(dx * fx + dz * fz);
+          const vx = dx + extra * fx, vz = dz + extra * fz;
+          if (i) {
+            x += vx * dt;
+            z += vz * dt;
           }
+          const p = [x, clamp(r.z + (r.vz + .5 * lift * t) * t, floorZ, droneMaxZ), z];
+          const across = unit([vz, 0, -vx]);
           const width = 0.135 * (1 - u ** 3);
           const edge = scale(across, width), l = sub(p, edge), h = add(p, edge);
           if (last) {
             const delta = sub(p, last.p), step = hypot(...delta);
             if (step < 0.0001) continue;
             distance += step;
-            const fade = min(1, distance / 0.65) * (1 - u * u) ** 2;
+            const margin = min(halfX - abs(x), halfZ - abs(z));
+            const fade = min(1, distance / .65) * (1 - u * u) ** 2 * clamp((margin - .14) / .58, 0, 1);
             face(last.l, l, h, last.h, mat(0.036, 1.78, 0.83, 0.4, 0, 0.56 * fade, 18));
-            if (distance >= nextArrow && u < 0.84) {
+            if (distance >= nextArrow) {
+              const f = (distance - nextArrow) / step;
+              const tip = sub(p, scale(delta, f));
               const forward = scale(delta, width / step);
               const ink = mat(0.72, 2.7, 1.74, 0.4, 0, min(1, 3 * fade), 18);
               for (const side of [-1, 1]) {
-                const wing = sub(add(p, scale(edge, side)), forward);
-                face(p, wing, sub(wing, scale(forward, 0.42)), sub(p, scale(forward, 0.42)), ink);
+                const wing = sub(add(tip, scale(edge, side)), forward);
+                face(tip, wing, sub(wing, scale(forward, 0.42)), sub(tip, scale(forward, 0.42)), ink);
               }
               nextArrow += 0.72;
             }
@@ -4327,8 +4362,16 @@ void main(){
           last = { p, l, h };
         }
       }
+      // Smooth positive part of (3 - forward speed) across a 1 m/s knee.
+      // Leaves cruise paths untouched; even a hover has a 1.8 m guide.
+      function guideSpeed(forward) {
+        const d = 3 - forward;
+        return d <= -.5 ? 0 : d >= .5 ? d : .5 * (d + .5) ** 2;
+      }
       function steerRover(rig, r, side, dt) {
-        const speed = hypot(r.vx, r.vy), moving = speed >= 0.25;
+        const speed = hypot(r.vx, r.vy);
+        const authority = clamp((speed - .12) / .68, 0, 1);
+        const moving = authority > 0;
         rig.altitude = 0;
         const course = moving ? atan2(r.vx, r.vy) :
           rig.snap && sim.goal && !free ? atan2(sim.goal[0]-r.x, sim.goal[1]-r.y) : rig.yaw;
@@ -4347,11 +4390,11 @@ void main(){
         // Keep the nose independent of impact velocity, including while
         // coasting to a stop during the plant's manual brake lease.
         const manual = free || sim.manual === 1;
-        if (!manual && moving && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
+        if (!manual && speed > .4 && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
         const gear = manual ? Math.sign(longitudinal) : rig.reverse ? -1 : 1;
         const target = r.heading ?? (course + (rig.reverse ? PI : 0));
         const turn = manual ? steering * manualYawRate
-          : moving ? clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2) : 0;
+          : authority * clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2);
         rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
         const yawRate = rig.turnRate;
         rig.yaw += yawRate * dt;
@@ -4463,6 +4506,7 @@ void main(){
         const steps = 32,
           dt = 0.6 / steps;
         const path = [[x, z]];
+        const fx = sin(rig.yaw), fz = cos(rig.yaw);
         let length = 0;
         for (let i = 1; i <= steps; i++) {
           let ax = r.ax || 0,
@@ -4483,9 +4527,13 @@ void main(){
           const v = rig.lookahead[i] ??= [x - r.x, z - r.y];
           v[0] += (x - r.x - v[0]) * ease;
           v[1] += (z - r.y - v[1]) * ease;
-          const px = r.x + v[0], pz = r.y + v[1];
-          if (path.length !== i || abs(px) > halfX - 0.12 || abs(pz) > halfZ - 0.12) continue;
+          if (path.length !== i) continue;
+          const prior = rig.lookahead[i-1];
+          const dx = v[0] - (prior?.[0] ?? 0), dz = v[1] - (prior?.[1] ?? 0);
+          const extra = dt * guideSpeed((dx * fx + dz * fz) / dt);
           const last = path.at(-1);
+          const px = last[0] + dx + extra * fx, pz = last[1] + dz + extra * fz;
+          if (abs(px) > halfX - .12 || abs(pz) > halfZ - .12) continue;
           length += hypot(px - last[0], pz - last[1]);
           path.push([px, pz]);
         }
@@ -4495,13 +4543,15 @@ void main(){
         const surface = glow([0.008, 0.64, 0.31], 0.69);
         const railLight = glow(mint, 2.15);
         let nextArrow = 0.235;
-        for (let i = 0; i < path.length; i++) {
+        for (let i = 0; path.length > 1 && i < path.length; i++) {
           const [x, z] = path[i],
             a = path[max(i - 1, 0)],
             b = path[min(i + 1, path.length - 1)];
           const yaw = atan2(b[0] - a[0], b[1] - a[1]),
             y = 0.018 + (0.012 * i) / steps;
-          const row = [-0.112, -0.094, 0.094, 0.112].map((w) => [x + cos(yaw) * w, y, z - sin(yaw) * w]);
+          const taper = 1 - (i / (path.length - 1)) ** 3;
+          const row = [-0.112, -0.094, 0.094, 0.112].map((w) =>
+            [x + cos(yaw) * w * taper, y, z - sin(yaw) * w * taper]);
           if (prev) {
             for (let j = 0; j < 3; j++)
               face(prev[j], row[j], row[j + 1], prev[j + 1], j === 1 ? surface : railLight);
@@ -4509,7 +4559,7 @@ void main(){
             dist += segment;
             while (dist >= nextArrow && segment > 0) {
               const f = 1 - (dist - nextArrow) / segment;
-              const size = min(0.184, (length - nextArrow) * 1.55);
+              const size = .184 * (1 - (nextArrow / length) ** 3);
               if (size > 0.005)
                 chevron(lerp(a[0], x, f), lerp(a[1], z, f), yaw, size, glow([0.24, 1, 0.65], 3), y + 0.007);
               nextArrow += 0.235;
@@ -4760,7 +4810,7 @@ void main(){
           pose.obs.forEach((o,i) => hunter(rig,o,i,t));
         } else rover(rig, r, side, t);
         if (!sim.veh && side) {
-          prediction(rig, r, sim.obs, dt);
+          prediction(rig, r, pose.obs, dt);
           annulus(r.x, r.y, bubbleRadius, 0.015, glow(mint, 1.55), 0.012);
           point(rig, [r.x, 0.41, r.y], mint, 0.32 + 0.8 * rig.flare, 1.05);
         }
@@ -4777,7 +4827,7 @@ void main(){
               const radius = sqrt(bubbleRadius ** 2 - h ** 2);
               annulus(r.x, r.y, radius, min(0.022, radius), mat(0.28, 2.3, 1.28, 0.4, 0, min(0.8, radius * 3), 10), 0.03, 96);
             }
-            if (r.wd !== 1) flightRibbon(rig, r);
+            flightRibbon(rig, r);
           }
           pose.obs.forEach(([x,y,r,,,z], i) => {
             const col = i % 3 === 1 ? cyan : amber;
@@ -5125,17 +5175,8 @@ void main(){
       function axis(value) {
         return { value, velocity: 0 };
       }
-      // Critical damping alone can coast past a new target on reversal.
-      function boundedSpring(state, target, rate, dt) {
-        const start = state.value;
-        if (state.velocity * (target - start) <= 0) state.velocity = 0;
-        const next = spring(state, target, rate, dt);
-        if ((target - start) * (target - next) <= 0) {
-          state.velocity = 0;
-          state.value = target;
-        }
-        return state.value;
-      }
+      // Preserve momentum on a reversal; constrain the physical envelope,
+      // not the sign of the instantaneous target error.
       function spring(state, target, rate, dt) {
         const error = state.value - target, step = (state.velocity + rate * error) * dt;
         const fade = exp(-rate * dt);
@@ -5211,14 +5252,14 @@ void main(){
           // Soft-limit the boom height, then aim back at the same focus point.
           const y = center[1] + dist * sin(pitch);
           const clear = 0.65 + 0.5 * (y - 0.65 + hypot(y - 0.65, 0.16));
-          const bounded = min(ceilingZ + 5, clear);
+          const bounded = chaseMaxY - .5 * (chaseMaxY - clear + hypot(chaseMaxY - clear, .12));
           pitch = Math.asin(clamp((bounded - center[1]) / dist, -0.98, 0.98));
         }
         let forward = [-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch)],
           right = unit(cross(forward, Y)),
           up = cross(right, forward);
         const eye = add(sub(center, scale(forward, dist)), scale(up, lift));
-        if (camera === 'CHASE') eye[1] = clamp(eye[1], 0.65, ceilingZ + 5);
+        if (camera === 'CHASE') eye[1] = clamp(eye[1], 0.65, chaseMaxY);
         const offset =
           overview || sides.length === 1 || !wingWidths[side] || innerWidth < 761
             ? 0
@@ -5247,8 +5288,9 @@ void main(){
             };
             smooth(eye, last.eye);
             smooth(target, last.target);
-            eye[1] = clamp(eye[1], .65, ceilingZ + 5);
+            eye[1] = clamp(eye[1], .65, chaseMaxY);
           }
+          target[1] = min(target[1], chaseMaxY);
           rig.follow.center = center;
           forward = unit(sub(target, eye));
           right = unit(cross(forward, Y));
@@ -5390,7 +5432,7 @@ void main(){
           if (sim.veh) {
             gl.disable(gl.CULL_FACE);
             // Depth test against solids, never write depth for the 0.50 m grid or shell.
-            if (!reflect) aerialKit.planes.draw();
+            if (!reflect && camera !== 'ISO') aerialKit.planes.draw();
           }
           rig.fx.draw();
           if (sim.veh || rig.transparent.length) {

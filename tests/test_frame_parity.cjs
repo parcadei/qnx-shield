@@ -26,6 +26,27 @@ test('58 ms confirmed playback, no inter-packet thrust decay, same-mode restart'
   assert(ctx.renderPose(240, .016).shield.vx < 2);
   packet(40, -.4, 40);
   assert.equal(ctx.renderPose(201, .016).shield.x, -.4);
+
+  // Replay a slow QEMU clock with burst delivery and a 160 ms wall gap.
+  // Real progress, not just a capped timestamp: no freeze or catch-up jump.
+  let lastX = 0, seq = 0;
+  for (let i = 0; i < 240; ++i) {
+    const now = i * 1000 / 60;
+    if (i % 3 === 0 && (i < 90 || i >= 99)) {
+      for (let j = 0; j < 3; ++j) {
+        seq += 2;
+        const r = { x: seq / 100, y: 0, z: 34.25, vx: 2, vy: 0, vz: 0, ax: 0, ay: 0, az: 0 };
+        ctx.recordPose({ qnx: 1, veh: 1, seq, epoch: 1, t: seq / 200,
+          shield: r, unfiltered: r, obs: [], drops: [] }, now);
+      }
+    }
+    const pose = ctx.renderPose(now, 1/60).shield;
+    assert(pose.x <= seq / 100 && !pose.stalled);
+    if (i > 30) assert(pose.x > lastX && pose.x - lastX < .035);
+    lastX = pose.x;
+  }
+  assert(seq / 100 - lastX < .5);
+  assert(ctx.renderPose(4600, 1/60).shield.stalled);
 });
 
 test('animated CAD stays within the 250 mm hull and the wheels meet the deck', () => {

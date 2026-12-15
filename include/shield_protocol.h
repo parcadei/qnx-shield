@@ -51,9 +51,10 @@ static inline double shield_gate_axis(int i, double y, double z,
 #define SHIELD_MAX_DROPS        2
 #define SHIELD_ARENA_HALF_X     30.0
 #define SHIELD_ARENA_HALF_Y     20.0
-#define SHIELD_HANGAR_HEIGHT    36.5
+#define SHIELD_HANGAR_HEIGHT    36.0  /* physical plane, not a center limit */
 #define SHIELD_ARENA_Z_MIN      0.50  /* drone center, meters */
-#define SHIELD_ARENA_Z_MAX      36.0
+#define SHIELD_DRONE_HEADROOM   1.75
+#define SHIELD_ARENA_Z_MAX      (SHIELD_HANGAR_HEIGHT - SHIELD_DRONE_HEADROOM)
 #define SHIELD_PATROL_Z_MIN     1.0
 #define SHIELD_PATROL_Z_MAX     35.0
 #define SHIELD_VEHICLE_ROVER    0u
@@ -61,7 +62,7 @@ static inline double shield_gate_axis(int i, double y, double z,
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
 #define SHIELD_COLLAB_SPEED     8.0
 #define SHIELD_CAGED_SPEED      12.0
-#define SHIELD_AIR_DROP_HEIGHT  (SHIELD_ARENA_Z_MAX + 9.0)
+#define SHIELD_AIR_DROP_HEIGHT  (SHIELD_HANGAR_HEIGHT + 9.0)
 #define SHIELD_DROP_HEIGHT      9.0
 #define SHIELD_GRAVITY_MPS2     9.81
 #define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */

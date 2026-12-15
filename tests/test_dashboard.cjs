@@ -21,7 +21,7 @@ function scene(veh) {
   };
   runInNewContext([
     section('const clamp =', 'const canvas ='),
-    section('const wrapAngle =', 'const tracks ='),
+    section('const lerp =', 'const tracks ='),
     section('const add =', 'const steel ='),
     section('function flightRibbon(', 'function steerRover('),
     section('function viewMatrix(', 'const sunDir ='),
@@ -30,7 +30,7 @@ function scene(veh) {
   return ctx;
 }
 
-test('0.6 m flight: ribbon stays on the ballistic path, tapers and stops at 600 ms', () => {
+test('600 ms guideways: ballistic at cruise, continuous through braking and hover', () => {
   const ctx = scene(1);
   const r = { x: 0, y: 0, z: 0.6, vx: 0, vy: 5, vz: 0, ax: 0, ay: 0, az: 0 };
   function trace() {
@@ -56,6 +56,32 @@ test('0.6 m flight: ribbon stays on the ballistic path, tapers and stops at 600 
   r.ax = 2;
   r.az = -3;
   trace();
+
+  // The heading guide must survive a stop, vertical flight and hard braking.
+  for (const [vy, vz, ay] of [[0, 0, 0], [0, 6, 0], [.01, -4, 0], [2, 0, -10]]) {
+    const edges = [];
+    ctx.face = (a,b,c,d,m) => {
+      if (m[0] < .1) edges.push(b.map((x,i) => (x+c[i])/2));
+    };
+    ctx.flightRibbon({yaw:0}, {...r, vy, vz, ay, ax:0, az:0});
+    assert(edges.length >= 35 && edges.at(-1)[2] >= 1.5);
+    assert(edges.every((p,i) => p.every(Number.isFinite) && (!i || p[2] >= edges[i-1][2])));
+  }
+
+  const rover = scene(0), rig = { yaw: Math.PI/2, lookahead: [] };
+  runInNewContext(section('const steel =', 'const strip =') +
+    section('function prediction(', 'function trajectory('), rover);
+  rover.drive = [0, 0];
+  rover.chevron = () => {};
+  for (const vx of [0, 2, .2, 0, -.2]) {
+    const centers = [];
+    rover.face = (a,b,c,d,m) => {
+      if (m[5] === .69) centers.push((b[0] + c[0]) / 2);
+    };
+    rover.prediction(rig, {x:0, y:0, vx, vy:0, ax:-8}, [], 1/60);
+    assert(centers.length > 1 && centers.at(-1) >= 1.5);
+    assert(centers.every((x,i) => Number.isFinite(x) && (!i || x > centers[i-1])));
+  }
 });
 
 for (const veh of [0, 1]) {
@@ -88,7 +114,12 @@ for (const veh of [0, 1]) {
         rig.altitude = .5 + step / 10;
         const view = ctx.cameraFor(rig, r, 1, step / 60, 1 / 60);
         assert(view.eye[1] > rig.altitude);
-        if (rig.camera) assert(Math.abs(view.eye[1] - rig.camera.eye[1] - .1) < .01);
+        if (camera === 'CHASE') assert(view.eye[1] < 36);
+        if (rig.camera) {
+          const rise = view.eye[1] - rig.camera.eye[1];
+          if (camera === 'CHASE' && view.eye[1] > 35.5) assert(rise >= 0 && rise <= .11);
+          else assert(Math.abs(rise - .1) < .01);
+        }
         rig.camera = view;
       }
     }

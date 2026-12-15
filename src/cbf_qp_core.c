@@ -565,7 +565,7 @@ static vec3_t flight_escape(const flight_t *f, int count, vec3_t base,
                             vec3_t desired, double margin) {
     double nearest;
     double clearance = flight_clearance(f, base, &nearest);
-    if (nearest >= margin + 0.20) return base;
+    if (nearest >= margin + 0.20 || clearance >= margin) return base;
     /* Vertical escapes first for an otherwise symmetric horizontal pincer. */
     const vec3_t directions[] = {
         {0,0,1}, {0,0,-1}, {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0},
@@ -587,6 +587,16 @@ static vec3_t flight_escape(const flight_t *f, int count, vec3_t base,
             clearance = gap;
             best_error2 = error2;
             best = candidate;
+        }
+    }
+    /* Reduce the discrete escape only where the full rollout still clears.
+     * The two projected endpoints share the same convex hard constraints. */
+    if (clearance >= margin) {
+        vec3_t lo = base;
+        for (int step = 0; step < 5; ++step) {
+            vec3_t mid = add_scaled(lo, add_scaled(best, lo, -1), .5);
+            if (flight_clearance(f, mid, &nearest) >= margin) best = mid;
+            else lo = mid;
         }
     }
     return best;
@@ -1319,6 +1329,8 @@ void cbf_shield_filter(
             double dx = best_x - u_des_x, dy = best_y - u_des_y;
             double best_error2 = dx*dx + dy*dy;
 
+            double stop_x = 0, stop_y = 0;
+            int can_stop = 0;
             for (int k = 1; k < 9; ++k) {
                 double cx = cand_x[k];
                 double cy = cand_y[k];
@@ -1335,6 +1347,11 @@ void cbf_shield_filter(
                     ctx, px, py, vx, vy, cx, cy, wind_ax, wind_ay, io->obstacles, n_obs,
                     impacts, n_active_drops, NULL, NULL
                 );
+                if (k == 8 && c_clear >= eff_margin) {
+                    stop_x = cx;
+                    stop_y = cy;
+                    can_stop = 1;
+                }
                 dx = cx - u_des_x;
                 dy = cy - u_des_y;
                 double error2 = dx*dx + dy*dy;
@@ -1343,6 +1360,32 @@ void cbf_shield_filter(
                     best_clear = c_clear;
                     best_x = cx;
                     best_y = cy;
+                }
+            }
+            /* A discrete escape fan can alternate between full left and
+             * full right at a symmetric gate. Refine toward the feasible
+             * projection along the segment (all hard rows and the thrust
+             * ball are convex). Clearance is NOT convex: recheck every
+             * trial and retain the last verified safe endpoint. */
+            if (!infeasible_brake && base_clear < eff_margin && best_clear >= eff_margin) {
+                for (int stop = 0; stop <= can_stop; ++stop) {
+                    double x = stop ? stop_x : best_x, y = stop ? stop_y : best_y;
+                    double lx = u_safe_x, ly = u_safe_y;
+                    for (int step = 0; step < 5; ++step) {
+                        double mx = (lx + x) * 0.5, my = (ly + y) * 0.5;
+                        double gap = rollout_min_clearance(ctx, px, py, vx, vy, mx, my,
+                            wind_ax, wind_ay, io->obstacles, n_obs, impacts, n_active_drops,
+                            NULL, NULL);
+                        if (gap >= eff_margin) { x = mx; y = my; }
+                        else { lx = mx; ly = my; }
+                    }
+                    dx = x - u_des_x;
+                    dy = y - u_des_y;
+                    if (dx*dx + dy*dy < best_error2) {
+                        best_error2 = dx*dx + dy*dy;
+                        best_x = x;
+                        best_y = y;
+                    }
                 }
             }
             u_safe_x = best_x;

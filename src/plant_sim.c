@@ -6,7 +6,7 @@
  *   2. QNX-Shield Protected Robot (sends every command through /dev/cbf_shield via QNX MsgSend/devctl
  *      -> 0 collisions, sub-microsecond CBF-QP solve, smooth Dead-Man Watchdog braking on AI kill -9)
  *
- * Streams compact JSON frames at 30 Hz over UDP (default 127.0.0.1:9876) to the live dashboard
+ * Streams compact JSON frames at up to 100 Hz over UDP (default 127.0.0.1:9876) to the live dashboard
  * and listens on UDP 9877 for live interactive demo commands:
  *   "fault=0" (Normal), "fault=1" (Adversarial AI), "fault=2" (CPU Starvation),
  *   "fault=4" (Watchdog/Kill AI), "mode=0" (HUMAN_COLLAB warrant), "mode=1" (CAGED_FAST warrant),
@@ -598,6 +598,32 @@ static void trigger_kill_ai(void) {
 #endif
 }
 
+/* Obstacle fields dominate floating-point printf work under TCG. Positions
+ * use millimetres, velocities six decimals. The arena bounds all fields
+ * below 100; even -100.000000 fits 11 bytes plus one delimiter. */
+static char *append_metric(char *out, double value, unsigned scale) {
+    if (!isfinite(value) || fabs(value) > 100) {
+        memcpy(out, "null", 4);
+        return out + 4;
+    }
+    unsigned n = (unsigned)(fabs(value) * scale + .5);
+    if (value < 0 && n) *out++ = '-';
+    unsigned whole = n / scale;
+    if (whole >= 100) *out++ = '0' + whole / 100;
+    if (whole >= 10) *out++ = '0' + whole / 10 % 10;
+    *out++ = '0' + whole % 10;
+    n %= scale;
+    if (n) {
+        *out++ = '.';
+        do {
+            scale /= 10;
+            *out++ = '0' + n / scale;
+            n %= scale;
+        } while (n);
+    }
+    return out;
+}
+
 static void sort_u64(uint64_t *a, uint32_t n) {
     for (uint32_t i = 1; i < n; ++i) {
         uint64_t key = a[i];
@@ -873,7 +899,7 @@ int main(int argc, char **argv) {
      * The offset return challenges the unfiltered controller at a leg. */
     const double route[][3] = {
         {-12,0,3.5}, {12,0,3.5}, {23,0,3.5}, {23,9,17},
-        {0,12,35.8}, {-22,8,19}, {-22,9.6,3.5}, {-5,0,3.5},
+        {0,12,SHIELD_ARENA_Z_MAX - 0.25}, {-22,8,19}, {-22,9.6,3.5}, {-5,0,3.5},
         {12,0,3.5}, {23,0,3.5}, {12,0,3.5}, {-12,0,3.5}, {-23,0,3.5}
     };
     int wp_idx = 0;
@@ -902,6 +928,10 @@ int main(int argc, char **argv) {
            dash_ip, dash_port, ctrl_port);
     fflush(stdout);
 
+    shield_stats_t st = {0};
+    uint64_t jitter_p50_ns = 0, jitter_p99_ns = 0;
+    uint64_t next_publish_ns = 0;
+    uint32_t stats_seq = 0;
     while (!g_stop) {
 #ifdef __QNX__
         /* Block deterministically on QNX microkernel timer pulse */
@@ -1296,58 +1326,63 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Broadcast JSON telemetry at ~33 Hz (every 6th tick) */
-        if ((seq % 6u) == 0u) {
-            shield_stats_t st;
-            memset(&st, 0, sizeof(st));
-            int have_stats = ipc_get_stats(shield_fd, &st) == 0;
+        /* Keep HAM detection at its original cadence, independently of
+         * display telemetry and the much slower diagnostic histograms. */
 #ifdef __QNX__
+        if (seq % 6u == 0) {
             int previous_pid = ai_pid;
             read_ham_state(&ham_restarts, &ai_pid);
             /* Also handle slay issued outside the UDP demo command path. */
             if (veh && ((previous_pid && previous_pid != ai_pid) ||
                         (ham_restarts && !ai_pid) || ham_restarts != last_restarts))
                 kill_wd_until_ns = tick_ns + 1800000000ULL;
+        }
 #endif
+        /* Broadcast JSON every two control ticks. Never repeat the 1024-entry
+         * latency sort, stats IPC and jitter sort at the pose rate. */
+        /* Queued timer pulses may drain back-to-back after a TCG stall.
+         * Skip redundant renders, not control steps or pending events. */
+        if (seq % 2u == 0 && tick_ns >= next_publish_ns) {
             if (last_restarts != ham_restarts) {
                 queue_event(ev_buf, "HAM restarts=%llu", (unsigned long long)ham_restarts);
                 last_restarts = ham_restarts;
             }
-            if (have_stats && last_rejects != st.warrant_rejects) {
+            if (seq - stats_seq >= 40u || seq - arena_start < 2u) {
+                stats_seq = seq;
+                shield_stats_t fresh;
+                if (ipc_get_stats(shield_fd, &fresh) == 0) st = fresh;
+                jitter_p50_ns = jitter_p99_ns = 0;
+                if (jitter_count > 0) {
+                    uint64_t jtmp[JITTER_RING_SIZE];
+                    memcpy(jtmp, jitter_ring, jitter_count * sizeof(uint64_t));
+                    sort_u64(jtmp, jitter_count);
+                    jitter_p50_ns = jtmp[(jitter_count * 50u) / 100u];
+                    jitter_p99_ns = jtmp[(jitter_count * 99u) / 100u];
+                }
+            }
+            if (last_rejects != st.warrant_rejects) {
                 queue_event(ev_buf, "Warrant rejected | w_rej=%llu",
                             (unsigned long long)st.warrant_rejects);
                 last_rejects = st.warrant_rejects;
             }
-            uint64_t jitter_p50_ns = 0, jitter_p99_ns = 0;
-            if (jitter_count > 0) {
-                uint64_t jtmp[JITTER_RING_SIZE];
-                memcpy(jtmp, jitter_ring, jitter_count * sizeof(uint64_t));
-                sort_u64(jtmp, jitter_count);
-                jitter_p50_ns = jtmp[(jitter_count * 50u) / 100u];
-                jitter_p99_ns = jtmp[(jitter_count * 99u) / 100u];
-            }
 
-            char obs_json[1024];
-            size_t olen = 0;
-            int w = snprintf(obs_json, sizeof(obs_json), "[");
-            if (w > 0 && (size_t)w < sizeof(obs_json)) olen = (size_t)w;
-            for (int i = 0; i < n_obs && olen + 2 < sizeof(obs_json); ++i) {
-                w = snprintf(
-                    obs_json + olen, sizeof(obs_json) - olen,
-                    "%s[%.3f,%.3f,%.3f,%.6g,%.6g,%.3f,%.6g]",
-                    (i > 0) ? "," : "",
-                    obs[i].x, obs[i].y, obs[i].radius,
-                    moving ? obs[i].vx : 0.0, moving ? obs[i].vy : 0.0,
-                    obs_z[i], moving ? obs_vz[i] : 0.0
-                );
-                if (w > 0 && olen + (size_t)w < sizeof(obs_json)) {
-                    olen += (size_t)w;
+            char obs_json[SIM_MAX_OBS * 86 + 3];
+            char *out = obs_json;
+            *out++ = '[';
+            for (int i = 0; i < n_obs; ++i) {
+                if (i) *out++ = ',';
+                const double fields[] = {obs[i].x, obs[i].y, obs[i].radius,
+                    moving ? obs[i].vx : 0, moving ? obs[i].vy : 0,
+                    obs_z[i], moving ? obs_vz[i] : 0};
+                for (int j = 0; j < 7; ++j) {
+                    *out++ = j ? ',' : '[';
+                    unsigned scale = j == 3 || j == 4 || j == 6 ? 1000000 : 1000;
+                    out = append_metric(out, fields[j], scale);
                 }
+                *out++ = ']';
             }
-            if (olen + 1 < sizeof(obs_json)) {
-                obs_json[olen++] = ']';
-                obs_json[olen] = '\0';
-            }
+            *out++ = ']';
+            *out = '\0';
 
             char drops_json[SHIELD_MAX_DROPS * 128 + 3] = "[";
             size_t dlen = 1;
@@ -1356,7 +1391,7 @@ int main(int argc, char **argv) {
                 const shield_drop_t *d = &drops[i].body;
                 double disc = d->vz * d->vz + 2.0 * SHIELD_GRAVITY_MPS2 * d->z;
                 double t_drop = (d->vz + sqrt(fmax(0.0, disc))) / SHIELD_GRAVITY_MPS2;
-                w = snprintf(drops_json + dlen, sizeof(drops_json) - dlen,
+                int w = snprintf(drops_json + dlen, sizeof(drops_json) - dlen,
                              "%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]",
                              dlen == 1 ? "" : ",", d->x, d->y, d->z, d->radius,
                              t_drop, d->x + d->vx * t_drop, d->y + d->vy * t_drop);
@@ -1419,11 +1454,12 @@ int main(int argc, char **argv) {
                 ai_pid
             );
             if (jlen > 0 && (size_t)jlen < sizeof(jbuf)) {
-                if (sendto(tx_sock, jbuf, (size_t)jlen, 0,
+                if (sendto(tx_sock, jbuf, (size_t)jlen, MSG_DONTWAIT,
                            (struct sockaddr *)&dash_addr, sizeof(dash_addr)) == jlen) {
                     u_bounce_pending = 0;
                     u_imp_pending = 0.0;
                     ev_buf[0] = '\0';
+                    next_publish_ns = now_mono_ns() + SHIELD_PERIOD_NS;
                 }
             }
         }
