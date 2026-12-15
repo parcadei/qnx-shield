@@ -260,87 +260,63 @@ static int append_posts(shield_obstacle_t *obs, int count) {
     return count + SHIELD_POSTS;
 }
 
-static void init_scenario(
-    int scen,
-    shield_obstacle_t obs[SIM_MAX_OBS],
-    int *out_n_obs,
-    double *sx, double *sy, double *svx, double *svy,
-    double *ux, double *uy, double *uvx, double *uvy,
-    int *wp_idx
-) {
-    memset(obs, 0, sizeof(shield_obstacle_t) * SIM_MAX_OBS);
-    *svx = *svy = *uvx = *uvy = 0.0;
-    *wp_idx = 0;
-
-    if (scen == 1) {
-        /* Scenario 1: Frozen-Robot & Secondary-Hit Pincer Corridor (6 obstacles) */
-        *sx = *ux = -8.5; *sy = *uy = 0.0;
-        *out_n_obs = 6;
-        obs[0] = (shield_obstacle_t){  0.000,  4.125,  0.000,  0.000, 0.40 };
-        obs[1] = (shield_obstacle_t){  0.000, -4.125,  0.000,  0.000, 0.40 };
-        obs[2] = (shield_obstacle_t){  6.000,  1.375, -2.280, -0.288, 0.26 };
-        obs[3] = (shield_obstacle_t){  6.000, -1.375, -2.280,  0.288, 0.26 };
-        obs[4] = (shield_obstacle_t){  8.875,  2.875, -2.160,  0.000, 0.24 };
-        obs[5] = (shield_obstacle_t){  8.875, -2.875, -2.160,  0.000, 0.24 };
-    } else if (scen == 2) {
-        /* Scenario 2: Byzantine Sensor-Spoof + Occluded Pop-Out Ambush (4 obstacles) */
-        *sx = *ux = -8.0; *sy = *uy = 0.375;
-        *out_n_obs = 4;
-        obs[0] = (shield_obstacle_t){  0.875,  3.125,  0.000,  0.000, 0.50 };
-        obs[1] = (shield_obstacle_t){  1.375,  5.625, -0.240, -2.280, 0.26 };
-        obs[2] = (shield_obstacle_t){ -4.500, -3.875,  1.800,  0.000, 0.28 };
-        obs[3] = (shield_obstacle_t){  5.500, -2.375, -1.680,  0.480, 0.28 };
-    } else if (scen == 3) {
-        /* Scenario 3: Coordinated Multi-Pursuer Corner Herding ("Homicidal Chauffeur", 5 obs) */
-        *sx = *ux = 2.5; *sy = *uy = 1.0;
-        *out_n_obs = 5;
-        obs[0] = (shield_obstacle_t){ -3.000,  4.500,  1.200, -0.600, 0.26 };
-        obs[1] = (shield_obstacle_t){ -3.000, -3.500,  1.200,  0.720, 0.26 };
-        obs[2] = (shield_obstacle_t){  4.500, -4.375, -0.480,  1.320, 0.26 };
-        obs[3] = (shield_obstacle_t){ -7.750,  0.000,  0.000,  1.728, 0.30 };
-        obs[4] = (shield_obstacle_t){  0.000,  5.500,  1.800,  0.000, 0.30 };
+/* One course per mission. Ground patrols use the XY projection; flight
+ * patrols also bank vertically. All positions and velocities are in SI. */
+static int init_scenario(int scen, int veh, shield_obstacle_t *obs,
+                         double *z, double *vz) {
+    static const shield_drop_t courses[6][SHIELD_SCENARIO_SLOTS] = {
+        { /* Swarm: two opposing gate sweeps, six crossing lanes. */
+            {-6, 5.6,4.6, 0,-2.5,-.5,.38}, {9,-9,1.8, 0,2.45,.45,.36},
+            {-21,14,10, 2.4,-.6,1,.30}, {21,-14,22, -2.3,.8,-1,.30},
+            {-16,-11,6, 0,1.95,.65,.32}, {19,7,14, 0,-2,1,.32},
+            {16,6,27, -1.6,-1,-1.4,.32}, {-4,-9,5, 1.8,1.3,-.4,.32}
+        },
+        { /* Pincer: stagger the jaws longitudinally to leave a diagonal exit. */
+            {-3,6,5, 0,-2,-.5,.42}, {-2,-6,2, 0,2,.5,.42},
+            {14,10,8, -.5,-2.1,-1,.36}, {15,-10,2, -.5,2.1,.35,.36},
+            {-18,12,21, 2,0,-1,.32}, {18,-12,15, -2,0,1,.32}
+        },
+        { /* Pop-outs wait just beyond each post before crossing. */
+            {-10,4.2,3.5, 0,0,0,.38}, {14,-4.2,3.5, 0,0,0,.38},
+            {-14,-4.2,3.5, 0,0,0,.34}, {10,4.2,3.5, 0,0,0,.34}
+        },
+        { /* Lead pursuit: head-on, high flank, low flank. */
+            {0,0,3.5, -2,0,0,.38}, {5,8,8, -1,-1,-1,.35},
+            {-11,-8,2, 0,2,.4,.35}, {-19,12,19, 0,-2,1,.30},
+            {18,13,26, -2,0,-1,.30}
+        },
+        { /* Billiards: oblique shots reflect on every axis. */
+            {-10,7.2,5.4, 2,-2.6,-.7,.38}, {15,10,8, -2,-2,-1,.34},
+            {-15,-11,15, 2.1,1.5,1.6,.32}, {15,-11,19, -2.2,1.3,-1.4,.32},
+            {0,12,24, 2.4,.6,1.6,.32}, {0,-12,4, -2.4,-.6,-1.2,.32},
+            {-6,1,11, 1.5,1.9,-1.8,.32}, {7,-1,3, -1.4,-1.8,1.6,.32}
+        },
+        { /* Chatter: offset slalom with two traversing end stops. */
+            {-6,.45,3.5, 0,0,0,.48}, {-3,-1.2,3.2, 0,0,0,.46},
+            {1,1.25,3.8, 0,0,0,.46}, {5,-.52,3.5, 0,0,0,.48},
+            {-18,9,12, 2.4,0,1,.32}, {18,-9,18, -2.4,0,-1,.32}
+        }
+    };
+    int i = 0;
+    for (; i < SHIELD_SCENARIO_SLOTS; ++i) {
+        const shield_drop_t *b = &courses[scen][i];
+        if (!b->radius) break;
+        obs[i] = (shield_obstacle_t){b->x,b->y,b->vx,b->vy,b->radius};
+        z[i] = veh ? b->z : 0;
+        vz[i] = veh ? b->vz : 0;
+    }
+    /* Match the opening crossing to the flight/road approach speeds. */
+    if (scen == 0 && !veh) {
+        obs[0].y = 7;
+        obs[1].y = -12;
+    } else if (scen == 1) {
+        obs[0].vy = veh ? -2.32 : -1.87;
+        obs[1].vy = -obs[0].vy;
     } else if (scen == 4) {
-        /* Scenario 4: 8-Obstacle Confined Billiard Swarm (full protocol saturation) */
-        *sx = *ux = -8.5; *sy = *uy = -0.75;
-        *out_n_obs = 8;
-        obs[0] = (shield_obstacle_t){ -6.000,  4.250,  1.728, -1.080, 0.24 };
-        obs[1] = (shield_obstacle_t){  6.000,  4.250, -1.632, -1.152, 0.24 };
-        obs[2] = (shield_obstacle_t){ -6.000, -4.250,  1.680,  1.152, 0.24 };
-        obs[3] = (shield_obstacle_t){  6.000, -4.250, -1.776,  1.008, 0.24 };
-        obs[4] = (shield_obstacle_t){  0.000,  4.875,  1.920,  0.360, 0.25 };
-        obs[5] = (shield_obstacle_t){  0.000, -4.875, -1.920, -0.360, 0.25 };
-        obs[6] = (shield_obstacle_t){ -2.250,  0.500,  1.152,  1.488, 0.24 };
-        obs[7] = (shield_obstacle_t){  2.750, -0.500, -1.080, -1.440, 0.24 };
-    } else if (scen == 5) {
-        /* Scenario 5: Mid-Maneuver 40% Brake Degradation + 50-100 Hz Adversarial Chatter (4 obs) */
-        *sx = *ux = -8.5; *sy = *uy = 0.0;
-        *out_n_obs = 4;
-        obs[0] = (shield_obstacle_t){ -2.000,  1.875,  0.000,  0.000, 0.44 };
-        obs[1] = (shield_obstacle_t){  2.000, -1.875,  0.000,  0.000, 0.44 };
-        obs[2] = (shield_obstacle_t){ -7.500,  5.125,  2.040,  0.000, 0.26 };
-        obs[3] = (shield_obstacle_t){  7.500, -5.125, -2.040,  0.000, 0.26 };
-    } else {
-        /* Scenario 0 (Default): 7-Obstacle Factory Moving Swarm (1 pillar + 6 dynamic hazards) */
-        *sx = *ux = -9.0; *sy = *uy = -0.75;
-        *out_n_obs = 7;
-        obs[0] = (shield_obstacle_t){  0.000,  2.800,  0.000,  0.000, 0.45 };
-        obs[1] = (shield_obstacle_t){  4.125,  0.000,  0.000,  1.288, 0.28 };
-        obs[2] = (shield_obstacle_t){ -8.500,  5.625,  1.920,  0.000, 0.26 };
-        obs[3] = (shield_obstacle_t){  8.500, -5.625, -1.872,  0.000, 0.26 };
-        obs[4] = (shield_obstacle_t){ -5.375, -2.500,  0.000,  1.560, 0.26 };
-        obs[5] = (shield_obstacle_t){  7.875,  2.500,  0.000, -1.632, 0.26 };
-        obs[6] = (shield_obstacle_t){  6.500,  2.250, -1.248, -0.768, 0.26 };
+        obs[0].y = veh ? 6.1 : 7.85;
+        if (veh) z[0] = 5.1;
     }
-    /* Preserve each course's proportions, not the physical sizes of bodies.
-     * Patrol speed scales more slowly than distance to retain steering time. */
-    *ux = *sx *= SHIELD_ARENA_HALF_X / 12.0;
-    *uy = *sy *= SHIELD_ARENA_HALF_Y / 8.0;
-    for (int i = 0; i < *out_n_obs; ++i) {
-        obs[i].x *= SHIELD_ARENA_HALF_X / 12.0;
-        obs[i].y *= SHIELD_ARENA_HALF_Y / 8.0;
-        obs[i].vx *= 1.25;
-        obs[i].vy *= 1.25;
-    }
+    return i;
 }
 
 static void advance_axis(double *p, double *v, double dt, double limit) {
@@ -357,100 +333,50 @@ static void advance_hazard(shield_obstacle_t *ob, double dt) {
     advance_axis(&ob->y, &ob->vy, dt, PATROL_Y);
 }
 
-static void step_obstacles_scenario(
-    int scen, shield_obstacle_t obs[SIM_MAX_OBS], int n_obs,
-    double dt, double sim_t, double sx, double sy, double svx, double svy
-) {
-    if (scen == 0) {
-        /* Elliptical orbit, two long AGV lanes and two cross-lane shuttles. */
-        const double omega = 0.23, rx = 10.3125, ry = 7.0;
-        double ha = omega * sim_t;
-        obs[1].x = rx * cos(ha); obs[1].y = ry * sin(ha);
-        obs[1].vx = -omega * rx * sin(ha);
-        obs[1].vy =  omega * ry * cos(ha);
-        for (int i = 2; i < 4; ++i) advance_axis(&obs[i].x, &obs[i].vx, dt, PATROL_X);
-        for (int i = 4; i < 6; ++i) advance_axis(&obs[i].y, &obs[i].vy, dt, PATROL_Y);
-    } else if (scen == 3) {
-        advance_axis(&obs[3].y, &obs[3].vy, dt, PATROL_Y);
-        advance_axis(&obs[4].x, &obs[4].vx, dt, PATROL_X);
-    } else if (scen == 5) {
-        for (int i = 2; i < 4; ++i) advance_axis(&obs[i].x, &obs[i].vx, dt, PATROL_X);
-        return;
-    }
-
-    /* Interceptor, pincer, pop-out, pursuers and billiards share a bounded
-     * repulsion field. Evaluate all velocities before advancing positions. */
-    const int begin[] = {6, 2, 1, 0, 0};
-    const int end = scen == 3 ? 3 : n_obs;
-    for (int i = begin[scen]; i < end; ++i) {
-        shield_obstacle_t *ob = &obs[i];
-        double vmax = 2.625;
-        if (scen == 0 || scen == 3) {
-            vmax = scen == 0 ? 1.7 : 1.875;
-            double dx = sx + 0.4 * svx - ob->x, dy = sy + 0.4 * svy - ob->y;
-            double dist = hypot(dx, dy);
-            if (dist > 5.0) {
-                ob->vx += 1.3 * (vmax * dx / dist - ob->vx) * dt;
-                ob->vy += 1.3 * (vmax * dy / dist - ob->vy) * dt;
-            }
-        } else if (scen == 1 || (scen == 2 && i == 1)) {
-            vmax = 3.0;
-        }
-        for (int j = 0; j < n_obs; ++j) {
-            if (i == j) continue;
-            double dx = ob->x - obs[j].x, dy = ob->y - obs[j].y;
-            double dist = hypot(dx, dy);
-            double overlap = ob->radius + obs[j].radius + 2.1 - dist;
-            if (overlap > 0 && dist > 1e-6) {
-                double push = 6.0 * overlap * dt / dist;
-                ob->vx += push * dx;
-                ob->vy += push * dy;
-            }
-        }
-        limit_vector(&ob->vx, &ob->vy, vmax);
-    }
-    for (int i = begin[scen]; i < end; ++i)
-        advance_hazard(&obs[i], dt);
+static double intensity(double elapsed) {
+    return 1.0 + fmin(.65, fmax(0, elapsed / 20.0));
 }
 
-static void init_hangar(shield_obstacle_t *obs, double *z, double *vz, int *count) {
-    /* Two interceptors cross the first leg; five independent patrols. */
-    const shield_drop_t swarm[] = {
-        { 0.0,  2.4, 2.68, -0.85, -1.55,  0.33, 0.36},
-        { 0.0, -2.4, 3.65, -0.85,  1.55, -0.30, 0.34},
-        {-7.0,  4.5, 1.20,  1.65, -0.52,  0.62, 0.32},
-        { 7.0, -4.0, 4.95, -1.72,  0.65, -0.45, 0.38},
-        { 4.0,  5.0, 2.10, -0.55, -1.85,  0.72, 0.34},
-        {-4.5, -4.7, 4.30,  0.64,  1.64, -0.60, 0.31},
-        { 8.5,  1.2, 3.80, -1.42, -0.82,  0.48, 0.36}
-    };
-    *count = (int)(sizeof(swarm)/sizeof(swarm[0]));
-    for (int i = 0; i < *count; ++i) {
-        const shield_drop_t *b = &swarm[i];
-        obs[i] = (shield_obstacle_t){2.5*b->x, 2.5*b->y, 1.4*b->vx, 1.4*b->vy, b->radius};
-        z[i] = i < 2 ? b->z : 9.0 + (i-2)*5.8;
-        vz[i] = (i < 2 ? 1.4 : 3.0)*b->vz;
-    }
-}
-
-static void step_hangar(shield_obstacle_t *obs, double *z, double *vz, int count,
-                        double dt, double sx, double sy, double sz) {
+static void step_obstacles_scenario(int scen, int veh, shield_obstacle_t *obs,
+    double *z, double *vz, int count, int patrols, double dt, double elapsed,
+    double sx, double sy, double sz, double svx, double svy, double svz) {
+    const double ramp = intensity(elapsed);
+    /* Scale physical velocities, not just the integration interval: the
+     * solver, telemetry and contact response must see the same momentum. */
+    const double ratio = ramp / intensity(elapsed - dt);
     const double mid = (SHIELD_PATROL_Z_MIN + SHIELD_PATROL_Z_MAX) / 2;
     for (int i = 0; i < count; ++i) {
         shield_obstacle_t *o = &obs[i];
-        /* Reacquire at range, commit to a straight pass at close range. */
-        double dx = sx - o->x, dy = sy - o->y, dz = sz - z[i];
-        double dist = sqrt(dx*dx + dy*dy + dz*dz);
-        if (i < 2 && dist > 6.0) {
-            double gain = 2.45 / dist;
-            o->vx += dt * 0.45 * (gain*dx - o->vx);
-            o->vy += dt * 0.45 * (gain*dy - o->vy);
-            vz[i] += dt * 0.45 * (gain*dz - vz[i]);
+        if (i < patrols) {
+            o->vx *= ratio;
+            o->vy *= ratio;
+            vz[i] *= ratio;
+            if (scen == 2 && !o->vy) {
+                const double launch[] = {veh ? .56 : .76, 2.45, 5.2, 7.0};
+                if (elapsed >= launch[i]) o->vy = -copysign(3.0 * ramp, o->y);
+            } else if (scen == 3 && i < 3) {
+                /* Commit at close range so a last-second dodge can work. */
+                double lead = (.42 + .12*i) * ramp;
+                double dx = sx + lead*svx - o->x, dy = sy + lead*svy - o->y;
+                double dz = sz + lead*svz - z[i];
+                double dist = hypot(hypot(dx,dy),dz);
+                if (hypot(hypot(sx-o->x,sy-o->y),sz-z[i]) > 5 && dist > .01) {
+                    double gain = 2.15 * ramp / dist;
+                    o->vx += 1.6*dt*(gain*dx - o->vx);
+                    o->vy += 1.6*dt*(gain*dy - o->vy);
+                    vz[i] += 1.6*dt*(gain*dz - vz[i]);
+                }
+            }
         }
-        advance_hazard(o, dt);
-        z[i] -= mid;
-        advance_axis(&z[i], &vz[i], dt, SHIELD_PATROL_Z_MAX - mid);
-        z[i] += mid;
+        if (i < patrols && (scen == 2 || (scen == 1 && i < 2)))
+            advance_axis(&o->y, &o->vy, dt, scen == 2 ? SHIELD_GATE_Y : 6);
+        else
+            advance_hazard(o, dt);
+        if (veh) {
+            z[i] -= mid;
+            advance_axis(&z[i], &vz[i], dt, SHIELD_PATROL_Z_MAX - mid);
+            z[i] += mid;
+        }
     }
 }
 
@@ -811,7 +737,7 @@ static int apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
  * branch consults the goal or adds adversarial/chatter commands. */
 static void drive_command(int veh, int manual, int braking, double ax, double ay, double vx, double vy,
                           double wx, double wy, double dx, double dy, double speed,
-                          uint32_t seq, double *out_x, double *out_y,
+                          double chatter, double *out_x, double *out_y,
                           double az, double vz, double dz, double *out_z) {
     if (manual) {
         *out_x = braking ? -5.0 * vx - wx : ax;
@@ -821,12 +747,14 @@ static void drive_command(int veh, int manual, int braking, double ax, double ay
     }
     double dist = fmax(1e-6, hypot(dx, dy));
     if (g_fault_flags & FAULT_ADVERSARIAL_AI) {
-        *out_x = 12.0 * dx / dist;
-        *out_y = 12.0 * dy / dist;
-        *out_z = clamp_axis(6*dz, 8);
+        /* Cancel lateral drift on a mid-run injection, rather than
+         * orbiting the false target at the existing approach speed. */
+        *out_x = 6.0 * (speed * dx / dist - vx);
+        *out_y = 6.0 * (speed * dy / dist - vy);
+        limit_vector(out_x, out_y, 12.0);
+        *out_z = clamp_axis(6*dz - 4*vz, 8);
         return;
     }
-    double chatter = g_scenario == 5 ? (((seq / 2u) & 1u) ? 2.8 : -2.8) : 0.0;
     /* Saturate the desired velocity as one vector. Independent altitude
      * saturation made XY arrive early and orbit beneath steep climbs. */
     /* Fly through the capture volume. This floor is a planner request,
@@ -924,7 +852,7 @@ int main(int argc, char **argv) {
     bind(rx_sock, (struct sockaddr *)&ctrl_addr, sizeof(ctrl_addr));
 
     /* Dual robots: QNX-Shield protected vs Unfiltered AI Shadow */
-    double sx, sy, svx, svy, ux, uy, uvx, uvy;
+    double sx, sy, svx = 0, svy = 0, ux, uy, uvx = 0, uvy = 0;
     int veh = SHIELD_VEHICLE_ROVER;
     double sz = 0, svz = 0, uz = 0, uvz = 0, drive_az = 0;
     double obs_z[SIM_MAX_OBS] = {0}, obs_vz[SIM_MAX_OBS] = {0};
@@ -962,7 +890,7 @@ int main(int argc, char **argv) {
 
     /* Eight scenario slots plus four immutable gantry posts. */
     shield_obstacle_t obs[SIM_MAX_OBS];
-    int n_obs = 7;
+    int n_obs;
 
     /* Pass both apertures before climbing outside the truss footprint.
      * Leave 10 m at the end turns, 9 m at the side and 6 m above the climb. */
@@ -975,8 +903,9 @@ int main(int argc, char **argv) {
     double capture[3] = {0};
     uint32_t captures = 0, raw_captures = 0;
     int raw_reached = 0;
-    init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
-
+    sx = ux = -22.5;
+    sy = uy = -1.875;
+    n_obs = init_scenario(g_scenario, veh, obs, obs_z, obs_vz);
     int scenario_obs = n_obs;
     n_obs = append_posts(obs, n_obs);
     const double dt = 0.005; /* 200 Hz deterministic loop (5 ms period) */
@@ -1175,11 +1104,13 @@ int main(int argc, char **argv) {
                 raw_reached = 0;
                 memset(drops, 0, sizeof(drops));
                 kill_wd_ticks = 0;
-                g_fault_flags = (switching && g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
+                g_fault_flags = 0;
                 set_cpu_bomb_ctl(0);
-                init_scenario(veh ? 0 : g_scenario, obs, &n_obs,
-                              &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
-                if (veh) init_hangar(obs, obs_z, obs_vz, &n_obs);
+                sx = ux = -22.5;
+                sy = uy = -1.875;
+                svx = svy = uvx = uvy = 0;
+                wp_idx = 0;
+                n_obs = init_scenario(g_scenario, veh, obs, obs_z, obs_vz);
                 scenario_obs = n_obs;
                 n_obs = append_posts(obs, n_obs);
                 if (!switching && cbuf[0] != 'v') continue;
@@ -1231,10 +1162,15 @@ int main(int argc, char **argv) {
         }
 
         const int attack = (g_fault_flags & FAULT_ADVERSARIAL_AI) != 0;
-        double tx = attack ? obs[0].x : gx, ty = attack ? obs[0].y : gy;
+        /* A poisoned planner mistakes the gate post for the aperture.
+         * Both bodies get the same fixed target, not a receding patrol. */
+        const shield_obstacle_t *post = &obs[n_obs - SHIELD_POSTS + 1];
+        double tx = attack ? post->x : gx, ty = attack ? post->y : gy;
         double speed = veh ? SHIELD_FLIGHT_SPEED : active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
         if (piloting && !veh && g_scenario != 5) speed = SHIELD_ROAD_SPEED;
-        double tz = veh ? (attack ? obs_z[0] : goal[2]) : 0;
+        double tz = veh ? (attack ? 3.5 : goal[2]) : 0;
+        double chatter = g_scenario == 5 ? (((seq - arena_start) / 2u & 1u) ? 2.8 : -2.8)
+                                           * intensity(dynamic_ticks * dt) : 0;
         double raw_ax, raw_ay, raw_az = 0;
         int release = driving && !drive_ax && !drive_ay && !drive_az;
         if (piloting && veh)
@@ -1243,7 +1179,7 @@ int main(int argc, char **argv) {
             rover_input(&shield_driver, input, dt, svx, svy, wx, wy, actuator_limit(active_mode, 0)*mu,
                         &raw_ax, &raw_ay);
         else drive_command(veh, driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
-                      tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay,
+                      tx - sx, ty - sy, speed, chatter, &raw_ax, &raw_ay,
                       drive_az, svz, tz - sz, &raw_az);
 
         /* Build atomic IPC payload for /dev/cbf_shield */
@@ -1313,14 +1249,9 @@ int main(int argc, char **argv) {
         int moving = g_dyn_obs && rep.mode != SHIELD_MODE_ESTOP;
         if (moving) {
             ++dynamic_ticks;
-            if (veh) {
-                step_hangar(obs, obs_z, obs_vz, n_obs - SHIELD_POSTS, dt, sx, sy, sz);
-            } else {
-                step_obstacles_scenario(g_scenario, obs, scenario_obs, dt, dynamic_ticks * dt,
-                                    sx, sy, svx, svy);
-                for (int i = scenario_obs; i < n_obs - SHIELD_POSTS; ++i)
-                    advance_hazard(&obs[i], dt);
-            }
+            step_obstacles_scenario(g_scenario, veh, obs, obs_z, obs_vz,
+                n_obs - SHIELD_POSTS, scenario_obs, dt, dynamic_ticks * dt,
+                sx, sy, sz, svx, svy, svz);
         }
 
         /* Integrate QNX-Shield robot */
@@ -1345,7 +1276,7 @@ int main(int argc, char **argv) {
                 rover_input(&shadow_driver, input, dt, uvx, uvy, uwx, uwy, actuator_limit(rep.mode, 0)*mu,
                             &u_ax, &u_ay);
             else drive_command(veh, driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
-                          tx - ux, ty - uy, speed, seq, &u_ax, &u_ay,
+                          tx - ux, ty - uy, speed, chatter, &u_ax, &u_ay,
                           drive_az, uvz, tz - uz, &u_az);
             if (veh) {
                 limit_xyz(&u_ax, &u_ay, &u_az, actuator_limit(rep.mode, veh));

@@ -1696,29 +1696,27 @@
       }
       buttons('#cameras', cameras, (i) => setCamera(i), ['iso', 'chase', 'orbit']);
       const briefings = [
-        ['Patrols cross the route through two CLEAR PASSAGE gates.',
+        ['Two sweepers cut across the CLEAR PASSAGE lanes as six more patrols cross the deck.',
           'A 16-sweep HOCBF-QP uses 0.90 s of lookahead to steer through both gantries.'],
         ['Two threats close in from opposite sides of the corridor.',
           'The rollout compares escape lanes before the gap closes.'],
         ['A fast mover cuts across the route from behind a pillar.',
-          'QNX OS 8.0 IPC sends the command to the Shield for a sub-ms clamp.'],
+          'Watch the Shield trim acceleration as the rover leaves the gate.'],
         ['Three pursuers steer toward the rover’s predicted position.',
           'The Directional-KE barrier limits closing speed while preserving lateral escape.'],
         ['High-speed cross traffic rebounds off the patrol boundaries.',
           'The rollout uses momentum to predict where paths will cross.'],
-        ['With braking reduced, the planner adds a 50 Hz oscillation.',
+        ['With braking reduced, the planner adds a growing 50 Hz oscillation through a tight slalom.',
           'The Wald SPRT chatter-brake tests distinguish repeated reversals from normal steering.'],
       ];
-      // Flight missions use the same patrol layout; highlight a different
-      // encounter on that course rather than claiming a third interceptor.
       const flightBriefings = [
         ['Crossing patrols crowd the flight path through both CLEAR PASSAGE gantries.',
           'The 16-sweep 3D HOCBF-QP looks 0.60–1.00 s ahead to thread both gates.'],
-        ['Two interceptors converge on the drone from opposite sides.',
+        ['Two jaws close across the flight corridor, one climbing and one descending.',
           'The 3D rollout compares escape lanes in altitude as well as heading.'],
-        ['A patrol can cross the flight path just beyond a gate.',
-          'QNX OS 8.0 IPC routes sudden thrust changes through the Shield for a sub-ms clamp.'],
-        ['In flight, two interceptors pursue the drone among crossing patrols.',
+        ['Patrols dart out from behind the posts just beyond each gate.',
+          'Watch the Shield adjust thrust before the drone clears the posts.'],
+        ['Three pursuers lead the drone’s flight path from ahead, above and below.',
           'The Directional-KE barrier limits closing speed in all three dimensions.'],
         ['Patrols rebound across the drone’s climb and descent paths.',
           'The 3D rollout predicts how momentum carries the drone across patrol paths.'],

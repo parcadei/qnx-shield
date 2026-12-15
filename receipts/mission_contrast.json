@@ -1,0 +1,449 @@
+{
+  "platform": "QNX OS 8.0.0 x86_64 QEMU",
+  "browser": "Playwright Chrome 1366x768",
+  "mode": "AUTO, dry/calm, collaborative",
+  "plant_sha256": "79941440380ac661dc0516317f6732a2e191836d6bdb55d3fd2e7b3bf1e9a564",
+  "source_sha256": "f5985a25fd55dda1a6361c30c27217d53d9c82b8e5f4906a10cf307fbadf0218",
+  "dashboard_sha256": "be8e5dcd3154b5cbf61a05f68feb303a30d01a414453fa8292615de1831c19b7",
+  "sampling": "First observed contact and final HP at >=15 simulated seconds, 65 ms polling. FPS over each run. Poison AI clicked separately after 350 ms, observed until destruction or 4.5 simulated seconds. Times are sampled, not deadlines.",
+  "assets": {
+    "external_requests": 0,
+    "model_rebuild": "Both procedural vehicle binaries matched byte-for-byte",
+    "manifest_sha256_matches": 6,
+    "third_party_brand_scan_hits": 0
+  },
+  "missions": [
+    {
+      "vehicle": "Rover",
+      "mission": "8-Obs Swarm",
+      "live": {
+        "elapsed_s": 15.045,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 5,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.515,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 11608839,
+        "median_sampled_clamped_solve_ns": 149985,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 2.53,
+        "first_hit_s": 1.78,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 52,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Rover",
+      "mission": "Pincer",
+      "live": {
+        "elapsed_s": 15.055,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 6,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.885,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 1306869,
+        "median_sampled_clamped_solve_ns": 142986,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 2.49,
+        "first_hit_s": 1.8,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 50,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Rover",
+      "mission": "Pop-Out",
+      "live": {
+        "elapsed_s": 15.06,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 6,
+        "violations": 0,
+        "unfiltered_hp": 43.5,
+        "unfiltered_hits": 1,
+        "first_hit_s": 2.05,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 6016398,
+        "median_sampled_clamped_solve_ns": 128987,
+        "pop_out_exit_clamp_samples": 14,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 587941
+      },
+      "live_poison": {
+        "elapsed_s": 2.49,
+        "first_hit_s": 1.81,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 49,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Rover",
+      "mission": "3-Pursuer",
+      "live": {
+        "elapsed_s": 15.06,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 6,
+        "violations": 0,
+        "unfiltered_hp": 14.44,
+        "unfiltered_hits": 1,
+        "first_hit_s": 2.56,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 1209879,
+        "median_sampled_clamped_solve_ns": 127988,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 2.505,
+        "first_hit_s": 1.755,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 43,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Rover",
+      "mission": "Billiard",
+      "live": {
+        "elapsed_s": 15.03,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 5,
+        "violations": 0,
+        "unfiltered_hp": 41.48,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.8,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 3603639,
+        "median_sampled_clamped_solve_ns": 156984,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 2.51,
+        "first_hit_s": 1.76,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 53,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Rover",
+      "mission": "Chatter",
+      "live": {
+        "elapsed_s": 15.06,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 4,
+        "violations": 0,
+        "unfiltered_hp": 15.66,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.75,
+        "fps": 59.9,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 2455755,
+        "median_sampled_clamped_solve_ns": 145985,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 3.215,
+        "first_hit_s": 1.995,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 34,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "8-Obs Swarm",
+      "live": {
+        "elapsed_s": 15.005,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 7,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "first_hit_s": 2.055,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 1714828,
+        "median_sampled_clamped_solve_ns": 160984,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 1.35,
+        "first_hit_s": 1.35,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 70,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "Pincer",
+      "live": {
+        "elapsed_s": 15.03,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 7,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.23,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 900910,
+        "median_sampled_clamped_solve_ns": 146986,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 1.36,
+        "first_hit_s": 1.36,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 67,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "Pop-Out",
+      "live": {
+        "elapsed_s": 15.065,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 7,
+        "violations": 0,
+        "unfiltered_hp": 63.53,
+        "unfiltered_hits": 1,
+        "first_hit_s": 1.885,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 714929,
+        "median_sampled_clamped_solve_ns": 131987,
+        "pop_out_exit_clamp_samples": 17,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 706929
+      },
+      "live_poison": {
+        "elapsed_s": 1.35,
+        "first_hit_s": 1.35,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 55,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "3-Pursuer",
+      "live": {
+        "elapsed_s": 15.04,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 6,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "first_hit_s": 2.1,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 942906,
+        "median_sampled_clamped_solve_ns": 128987,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 1.335,
+        "first_hit_s": 1.335,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 65,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "Billiard",
+      "live": {
+        "elapsed_s": 15.04,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 7,
+        "violations": 0,
+        "unfiltered_hp": 4.13,
+        "unfiltered_hits": 1,
+        "first_hit_s": 2.02,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 1349865,
+        "median_sampled_clamped_solve_ns": 140986,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 1.385,
+        "first_hit_s": 1.385,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 67,
+        "violations": 0
+      }
+    },
+    {
+      "vehicle": "Drone",
+      "mission": "Chatter",
+      "live": {
+        "elapsed_s": 15,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "goals": 6,
+        "violations": 0,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 2,
+        "first_hit_s": 2.51,
+        "fps": 60.0,
+        "glError": 0,
+        "errors": [],
+        "dock_overflow_px": 0,
+        "max_sampled_solve_ns": 10561944,
+        "median_sampled_clamped_solve_ns": 144985,
+        "pop_out_exit_clamp_samples": 0,
+        "pop_out_exit_max_sampled_clamped_solve_ns": 0
+      },
+      "live_poison": {
+        "elapsed_s": 1.65,
+        "first_hit_s": 1.65,
+        "unfiltered_hp": 0,
+        "unfiltered_hits": 1,
+        "shield_hp": 100,
+        "shield_hits": 0,
+        "violations": 0
+      },
+      "host_120s": {
+        "shield_hp": 100.0,
+        "goals": 46,
+        "violations": 0
+      }
+    }
+  ]
+}
