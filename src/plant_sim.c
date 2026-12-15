@@ -66,7 +66,6 @@ static volatile int          g_scenario = 0;
 static volatile int          g_cond = 0; /* 0=DRY, 1=WET/ICE, 2=STORM */
 
 #define SIM_MAX_OBS SHIELD_MAX_OBSTACLES
-#define ROVER_RADIUS 0.25
 #define EVENT_BYTES 128
 
 typedef struct {
@@ -219,7 +218,7 @@ static void bounce_circle(double *x, double *y, double *vx, double *vy,
                           const shield_obstacle_t *ob, double crush,
                           impact_gate_t *gate, contact_t *hit) {
     double dx = *x - ob->x, dy = *y - ob->y, dist = hypot(dx, dy);
-    double min_dist = ob->radius + ROVER_RADIUS;
+    double min_dist = ob->radius + SHIELD_ROBOT_RADIUS;
     if (dist > min_dist + 0.025) gate->touching = 0;
     if (dist >= min_dist) return;
     double nx = dist > 1e-9 ? dx / dist : (ob->x > 0.0 ? -1.0 : 1.0);
@@ -236,10 +235,10 @@ static void bounce_walls(double *x, double *y, double *vx, double *vy,
         double sign = (i & 1) ? -1.0 : 1.0;
         double extent = i < 2 ? SHIELD_ARENA_HALF_X : SHIELD_ARENA_HALF_Y;
         double *axis = i < 2 ? x : y;
-        double gap = extent - ROVER_RADIUS - sign * *axis;
+        double gap = extent - SHIELD_ROBOT_RADIUS - sign * *axis;
         if (gap > 0.025) gates[i].touching = 0;
         if (gap >= 0) continue;
-        *axis = sign * (extent - ROVER_RADIUS);
+        *axis = sign * (extent - SHIELD_ROBOT_RADIUS);
         resolve_contact(vx, vy, 0, 0, i < 2 ? -sign : 0, i < 2 ? 0 : -sign,
                         i < 2 ? sign * extent : *x, i < 2 ? *y : sign * extent,
                         0, &gates[i], hit);
@@ -466,13 +465,27 @@ static void shear(double t, double z, double *wx, double *wy) {
     *wy = 0.65 * (z - 2.5) * cos(1.1*t);
 }
 
-static double flight_az(int manual, int release, double az, double z, double vz, double target) {
-    if (manual) return release ? -5*vz : az;
-    if (g_fault_flags & FAULT_ADVERSARIAL_AI) return clamp_axis(6*(target-z), 8);
-    return clamp_axis(1.6 * (target-z), 10) - 2.15 * vz;
+/* Signed distance and outward normal to the closest crate feature. In
+ * ground mode dz=0 selects the footprint. Handle a center inside the box
+ * (including an exactly centered crush) by exiting through a nearest face. */
+static double crate_distance(const shield_drop_t *d, double x, double y, double z,
+                             double *nx, double *ny, double *nz) {
+    double dx = x-d->x, dy = y-d->y, dz = z-d->z, r = d->radius;
+    double u = dx-clamp_axis(dx,r), v = dy-clamp_axis(dy,r), w = dz-clamp_axis(dz,r);
+    double dist = sqrt(u*u + v*v + w*w);
+    if (dist > 0) {
+        *nx = u/dist; *ny = v/dist; *nz = w/dist;
+        return dist;
+    }
+    double face = fmax(fabs(dx), fmax(fabs(dy), fabs(dz)));
+    *nx = *ny = *nz = 0;
+    if (face == fabs(dx)) *nx = copysign(1.0, dx);
+    else if (face == fabs(dy)) *ny = copysign(1.0, dy);
+    else *nz = copysign(1.0, dz);
+    return face-r;
 }
 
-/* Unit-mass drone vs kinematic sphere/plane. Reflect only approaching
+/* Unit-mass drone vs kinematic body. Reflect only approaching
  * relative normal velocity. Depenetration alone never generates damage. */
 static void air_contact(shield_drop_t *a, double gap, double nx, double ny, double nz,
                         double vx, double vy, double vz, impact_gate_t *gate, contact_t *hit) {
@@ -513,6 +526,10 @@ static contact_t air_collisions(shield_drop_t *a, const shield_obstacle_t *obs, 
                     continue;
                 }
                 b = drop->body;
+                double nx, ny, nz;
+                double gap = crate_distance(&b, a->x, a->y, a->z, &nx, &ny, &nz) - a->radius;
+                air_contact(a, gap, nx, ny, nz, b.vx, b.vy, b.vz, &gates[i], &hit);
+                continue;
             }
             double dx = a->x-b.x, dy = a->y-b.y, dz = a->z-b.z;
             double d = sqrt(dx*dx + dy*dy + dz*dz);
@@ -718,19 +735,25 @@ static void apply_mode_warrant(int fd, uint32_t mode, int tamper) {
  * branch consults the goal or adds adversarial/chatter commands. */
 static void drive_command(int manual, int braking, double ax, double ay, double vx, double vy,
                           double wx, double wy, double dx, double dy, double speed,
-                          uint32_t seq, double *out_x, double *out_y) {
+                          uint32_t seq, double *out_x, double *out_y,
+                          double az, double vz, double dz, double *out_z) {
     if (manual) {
         *out_x = braking ? -5.0 * vx - wx : ax;
         *out_y = braking ? -5.0 * vy - wy : ay;
+        *out_z = braking ? -5.0 * vz : az;
         return;
     }
     double dist = fmax(1e-6, hypot(dx, dy));
     if (g_fault_flags & FAULT_ADVERSARIAL_AI) {
         *out_x = 12.0 * dx / dist;
         *out_y = 12.0 * dy / dist;
+        *out_z = clamp_axis(6*dz, 8);
         return;
     }
-    double gain = fmin(speed / dist, 2.0);
+    /* Saturate the desired velocity as one vector. Independent altitude
+     * saturation made XY arrive early and orbit beneath steep climbs. */
+    double gain = fmin(speed / hypot(dist, dz), 2.0);
+    *out_z = 3.2 * (gain * dz - vz);
     double chatter = g_scenario == 5 ? (((seq / 2u) & 1u) ? 2.8 : -2.8) : 0.0;
     *out_x = 3.2 * (gain * dx - vx) + chatter;
     *out_y = 3.2 * (gain * dy - vy) - chatter;
@@ -854,6 +877,7 @@ int main(int argc, char **argv) {
         {12,0,3.5}, {23,0,3.5}, {12,0,3.5}, {-12,0,3.5}, {-23,0,3.5}
     };
     int wp_idx = 0;
+    double capture[3] = {0};
     init_scenario(g_scenario, obs, &n_obs, &sx, &sy, &svx, &svy, &ux, &uy, &uvx, &uvy, &wp_idx);
 
     int scenario_obs = n_obs;
@@ -1001,6 +1025,7 @@ int main(int argc, char **argv) {
                 drive_until_ns = 0;
                 dynamic_ticks = 0;
                 arena_start = seq;
+                memset(capture, 0, sizeof(capture));
                 memset(drops, 0, sizeof(drops));
                 kill_wd_until_ns = 0;
                 g_fault_flags = (switching && g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
@@ -1024,8 +1049,9 @@ int main(int argc, char **argv) {
 
         /* Advance waypoint when QNX-Shield robot reaches goal */
         const double *goal = route[wp_idx];
-        if (!driving && hypot(goal[0]-sx, goal[1]-sy) < 1.0 &&
-            (!veh || fabs(goal[2]-sz) < 0.75)) {
+        double planar = hypot(goal[0]-sx, goal[1]-sy);
+        if (!driving && (veh ? hypot(planar, goal[2]-sz) <= SHIELD_CAPTURE_RADIUS : planar < 1.0)) {
+            capture[0] = sx; capture[1] = sy; capture[2] = sz;
             wp_idx = (wp_idx + 1) % (sizeof(route)/sizeof(route[0]));
             goal = route[wp_idx];
         }
@@ -1045,12 +1071,12 @@ int main(int argc, char **argv) {
         const int attack = (g_fault_flags & FAULT_ADVERSARIAL_AI) != 0;
         double tx = attack ? obs[0].x : gx, ty = attack ? obs[0].y : gy;
         double speed = active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
-        double raw_ax, raw_ay;
+        double tz = veh ? (attack ? obs_z[0] : goal[2]) : 0;
+        double raw_ax, raw_ay, raw_az;
         int release = driving && !drive_ax && !drive_ay && !drive_az;
         drive_command(driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
-                      tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay);
-        double tz = attack ? obs_z[0] : goal[2];
-        double raw_az = veh ? flight_az(driving, release, drive_az, sz, svz, tz) : 0;
+                      tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay,
+                      drive_az, svz, tz - sz, &raw_az);
 
         /* Build atomic IPC payload for /dev/cbf_shield */
         uint64_t t_now = now_mono_ns();
@@ -1085,8 +1111,12 @@ int main(int argc, char **argv) {
             for (int i = 0; i < n_obs; ++i) io.obstacles[i].vx = io.obstacles[i].vy = 0.0;
         }
         for (int i = 0; i < SHIELD_MAX_DROPS; ++i) {
-            if (drops[i].active && drops[i].body.z > 0.0)
-                io.drops[io.n_drops++] = drops[i].body;
+            if (!drops[i].active || drops[i].body.z <= 0) continue;
+            /* The solver consumes bounding spheres/discs, not box half
+             * widths. Include all eight airborne or four footprint corners. */
+            shield_drop_t *bound = &io.drops[io.n_drops++];
+            *bound = drops[i].body;
+            bound->radius *= veh ? sqrt(3.0) : sqrt(2.0);
         }
 
         shield_cmd_reply_t rep;
@@ -1138,11 +1168,11 @@ int main(int argc, char **argv) {
 
         /* Integrate Unfiltered AI shadow robot */
         if (u_hp > 0.0) {
-            double u_ax, u_ay;
+            double u_ax, u_ay, u_az;
             drive_command(driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
-                          tx - ux, ty - uy, speed, seq, &u_ax, &u_ay);
+                          tx - ux, ty - uy, speed, seq, &u_ax, &u_ay,
+                          drive_az, uvz, tz - uz, &u_az);
             if (veh) {
-                double u_az = flight_az(driving, release, drive_az, uz, uvz, tz);
                 limit_xyz(&u_ax, &u_ay, &u_az, actuator_limit(rep.mode));
                 uvz += (u_az + wz) * dt;
             } else {
@@ -1154,8 +1184,8 @@ int main(int argc, char **argv) {
             else limit_vector(&uvx, &uvy, speed);
         } else if (veh) {
             uvz -= SHIELD_GRAVITY_MPS2 * dt;
-            if (uz + uvz*dt <= ROVER_RADIUS) {
-                uz = ROVER_RADIUS;
+            if (uz + uvz*dt <= SHIELD_ROBOT_RADIUS) {
+                uz = SHIELD_ROBOT_RADIUS;
                 uvx = uvy = uvz = 0;
             }
         } else {
@@ -1165,9 +1195,9 @@ int main(int argc, char **argv) {
         ux += uvx * dt; uy += uvy * dt;
         uz += uvz * dt;
         if (veh && u_hp <= 0) {
-            ux = clamp_axis(ux, SHIELD_ARENA_HALF_X - ROVER_RADIUS);
-            uy = clamp_axis(uy, SHIELD_ARENA_HALF_Y - ROVER_RADIUS);
-            uz = fmin(uz, SHIELD_HANGAR_HEIGHT - ROVER_RADIUS);
+            ux = clamp_axis(ux, SHIELD_ARENA_HALF_X - SHIELD_ROBOT_RADIUS);
+            uy = clamp_axis(uy, SHIELD_ARENA_HALF_Y - SHIELD_ROBOT_RADIUS);
+            uz = fmin(uz, SHIELD_HANGAR_HEIGHT - SHIELD_ROBOT_RADIUS);
         }
 
         contact_t hit = {0};
@@ -1184,18 +1214,23 @@ int main(int argc, char **argv) {
             d->vz -= SHIELD_GRAVITY_MPS2 * dt;
             d->x += d->vx * dt;
             d->y += d->vy * dt;
-            if (d->z > 0.0) continue;
+            /* Flight reports center height; ground reports base height. */
+            if (d->z > (veh ? d->radius : 0.0)) continue;
             d->z = 0.0;
             drop->shatter_ticks = 30;
             if (veh) continue;
             double imp = fmax(2.5, fabs(d->vz) * 0.55);
-            if (u_hp > 0.0 && hypot(ux - d->x, uy - d->y) < d->radius + ROVER_RADIUS) {
-                shield_obstacle_t crate = {d->x, d->y, d->vx, d->vy, d->radius};
-                impact_gate_t single_impact = {0}; /* Shatters on this tick. */
-                bounce_circle(&ux, &uy, &uvx, &uvy, &crate, imp, &single_impact, &hit);
+            double nx, ny, nz;
+            double gap = crate_distance(d, ux, uy, 0, &nx, &ny, &nz) - SHIELD_ROBOT_RADIUS;
+            if (u_hp > 0.0 && gap < 0) {
+                impact_gate_t single_impact = {0};
+                ux -= gap*nx; uy -= gap*ny;
+                resolve_contact(&uvx, &uvy, d->vx, d->vy, nx, ny,
+                                ux - nx*SHIELD_ROBOT_RADIUS, uy - ny*SHIELD_ROBOT_RADIUS,
+                                imp, &single_impact, &hit);
                 queue_event(ev_buf, "UNFILTERED CRUSHED BY 3D CRATE");
             }
-            if (hypot(sx - d->x, sy - d->y) >= d->radius + ROVER_RADIUS) {
+            if (crate_distance(d, sx, sy, 0, &nx, &ny, &nz) >= SHIELD_ROBOT_RADIUS) {
                 queue_event(ev_buf, "QNX-SHIELD EVADED 3D CRATE");
             } else {
                 ++shield_hits;
@@ -1209,13 +1244,13 @@ int main(int argc, char **argv) {
             spawn_drop(drops, sz, NULL, sx, sy, svx, svy, ev_buf);
 
         if (veh) {
-            shield_drop_t protected = {sx, sy, sz, svx, svy, svz, ROVER_RADIUS};
+            shield_drop_t protected = {sx, sy, sz, svx, svy, svz, SHIELD_ROBOT_RADIUS};
             s_imp = air_collisions(&protected, obs, n_obs - SHIELD_POSTS, obs_z, obs_vz, moving,
                                    drops, shield_gates).imp;
             sx = protected.x; sy = protected.y; sz = protected.z;
             svx = protected.vx; svy = protected.vy; svz = protected.vz;
             if (u_hp > 0) {
-                shield_drop_t shadow = {ux, uy, uz, uvx, uvy, uvz, ROVER_RADIUS};
+                shield_drop_t shadow = {ux, uy, uz, uvx, uvy, uvz, SHIELD_ROBOT_RADIUS};
                 hit = air_collisions(&shadow, obs, n_obs - SHIELD_POSTS, obs_z, obs_vz, moving, drops, gates);
                 ux = shadow.x; uy = shadow.y; uz = shadow.z;
                 uvx = shadow.vx; uvy = shadow.vy; uvz = shadow.vz;
@@ -1233,10 +1268,10 @@ int main(int argc, char **argv) {
             for (int i = 0; i < n_obs; ++i) {
                 shield_obstacle_t ob = obs[i];
                 if (!moving) ob.vx = ob.vy = 0.0;
-                if (hypot(sx - ob.x, sy - ob.y) < ob.radius + ROVER_RADIUS)
+                if (hypot(sx - ob.x, sy - ob.y) < ob.radius + SHIELD_ROBOT_RADIUS)
                     s_imp = fmax(s_imp, fmax(0.6, hypot(svx - ob.vx, svy - ob.vy)));
             }
-            if (fabs(sx) > SHIELD_ARENA_HALF_X - ROVER_RADIUS || fabs(sy) > SHIELD_ARENA_HALF_Y - ROVER_RADIUS)
+            if (fabs(sx) > SHIELD_ARENA_HALF_X - SHIELD_ROBOT_RADIUS || fabs(sy) > SHIELD_ARENA_HALF_Y - SHIELD_ROBOT_RADIUS)
                 s_imp = fmax(s_imp, fmax(0.6, hypot(svx, svy)));
         }
         if (s_imp > 0.0 && !s_in_contact) {
@@ -1337,7 +1372,8 @@ int main(int argc, char **argv) {
                 jbuf, sizeof(jbuf),
                 "{\"seq\":%u,\"t\":%.2f,\"qnx\":%d,\"dyn\":%d,\"scen\":%d,\"fault\":%u,\"mode\":%u,\"aps_id\":%u,\"cpu_bomb\":%d,"
                 "\"veh\":%d,\"manual\":%d,\"cond\":%d,\"mu\":%.2f,\"wx\":%.3f,\"wy\":%.3f,\"wz\":%.3f,"
-                "\"goal\":[%.3f,%.3f,%.3f],\"posts\":4,"
+                "\"epoch\":%u,\"goal\":[%.3f,%.3f,%.3f],\"posts\":4,"
+                "\"capture\":[%.4f,%.4f,%.4f],\"captureRadius\":%.3f,"
                 "\"shield\":{\"x\":%.3f,\"y\":%.3f,\"vx\":%.3f,\"vy\":%.3f,\"ax\":%.3f,\"ay\":%.3f,"
                 "\"z\":%.3f,\"vz\":%.3f,\"az\":%.3f,\"raw_az\":%.3f,"
                 "\"raw_ax\":%.3f,\"raw_ay\":%.3f,\"clamped\":%u,\"wd\":%u,\"h_min\":%.3f,\"hits\":%u},"
@@ -1359,7 +1395,8 @@ int main(int argc, char **argv) {
                 g_fault_flags, rep.mode, st.aps_partition_id,
                 (g_fault_flags & FAULT_CPU_STARVATION) ? 1 : 0,
                 veh, driving, cond, mu, wx, wy, wz,
-                gx, gy, veh ? goal[2] : 0.0,
+                arena_start, gx, gy, veh ? goal[2] : 0.0,
+                capture[0], capture[1], capture[2], veh ? SHIELD_CAPTURE_RADIUS : 1.0,
                 sx, sy, svx, svy, rep.ax_safe, rep.ay_safe,
                 sz, svz, rep.safe_az, raw_az,
                 rep.ax_raw, rep.ay_raw, rep.clamped, rep.watchdog_active, rep.min_barrier_h, shield_hits,

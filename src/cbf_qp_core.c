@@ -201,7 +201,7 @@ void cbf_shield_init(cbf_shield_ctx_t *ctx, uint64_t key_lo, uint64_t key_hi) {
     memset(ctx, 0, sizeof(*ctx));
     ctx->arena_half_w    = SHIELD_ARENA_HALF_X;
     ctx->arena_half_h    = SHIELD_ARENA_HALF_Y;
-    ctx->robot_radius    = 0.25;
+    ctx->robot_radius    = SHIELD_ROBOT_RADIUS;
     ctx->max_speed_mps   = 1.6; /* Conservative boot ceiling until the plant presents a signed warrant. */
     ctx->max_accel_mps2  = 6.0;
     ctx->safety_margin_m = 0.35;

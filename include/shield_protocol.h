@@ -22,6 +22,8 @@
 #define SHIELD_SCENARIO_SLOTS   8
 #define SHIELD_POSTS            4
 #define SHIELD_MAX_OBSTACLES    (SHIELD_SCENARIO_SLOTS + SHIELD_POSTS)
+#define SHIELD_ROBOT_RADIUS     0.25
+#define SHIELD_CAPTURE_RADIUS   0.32
 #define SHIELD_GATE_X           12.0
 #define SHIELD_GATE_Y           4.2
 #define SHIELD_POST_RADIUS      0.85

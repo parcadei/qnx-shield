@@ -10,7 +10,7 @@
   "offsets": "absolute bytes; vertices are local to part pivot in model units, +Y up +Z forward",
   "rover": {
     "file": "rover_hq.bin", "sha256": "8e482cbbf8cd45dbf64a7fd8311b96868404159d2c52e7218ebc60974f84d2f7",
-    "metersPerUnit": 0.62, "vertexCount": 18008, "indexOffset": 288128, "indexCount": 41604, "triangles": 13868,
+    "metersPerUnit": 0.235563778479, "vertexCount": 18008, "indexOffset": 288128, "indexCount": 41604, "triangles": 13868,
     "parts": {
       "body": {"pivot": [0, 0, 0], "vertexOffset": 0, "indexOffset": 288128, "indexCount": 15300, "triangles": 5100},
       "canopy": {"pivot": [0, 0, 0], "vertexOffset": 106336, "indexOffset": 318728, "indexCount": 336, "triangles": 112},

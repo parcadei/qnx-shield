@@ -1,6 +1,7 @@
 // clang++ -std=c++20 -O3 -Wall -Wextra -Werror tools/bake_models.cpp -o tools/bake_models
 // Run from the repository root. Coordinates are part-local, +Y up, +Z forward.
 #include "bake_sha256.hpp"
+#include "../include/shield_protocol.h"
 #include <algorithm>
 #include <cmath>
 #include <compare>
@@ -99,6 +100,24 @@ struct Mesh {
                 const auto &p = vertices[indices[i]].p;
                 double reach = std::hypot(x, z) + std::hypot(p[0], p[2]) / 32767.;
                 radius = std::max(radius, std::hypot(reach, y + p[1] / 32767.));
+            }
+        }
+        return radius;
+    }
+    // Horizontal support of the quantized rover over suspension travel.
+    // Steering + spin preserve distance to the hub; lidar turns about Y.
+    double roverRadius() const {
+        double radius = 0;
+        for (const auto &part : parts) {
+            const bool wheel = part.name.starts_with("wheel") || part.name.starts_with("hub");
+            auto [x, y, z] = part.pivot;
+            for (size_t i = part.first; i < part.first + part.indexCount; i++) {
+                const auto &p = vertices[indices[i]].p;
+                double reach = std::hypot(p[0], p[2]) / 32767.;
+                double height = p[1] / 32767.;
+                // sin(combined tilt) <= hypot(.045 pitch, .054 roll).
+                reach = wheel ? std::hypot(reach, height) : reach + .071 * std::abs(y + height - .223);
+                radius = std::max(radius, std::hypot(x, z) + reach);
             }
         }
         return radius;
@@ -636,12 +655,12 @@ int main() {
   "offsets": "absolute bytes; vertices are local to part pivot in model units, +Y up +Z forward",
 )";
     rover();
-    mesh.write("rover", meta, .62);
+    mesh.write("rover", meta, SHIELD_ROBOT_RADIUS / mesh.roverRadius());
     meta << ",\n";
     mesh = Mesh{};
     drone();
     // The swept propeller tip, not the safety visualization, bounds the sphere.
-    mesh.write("drone", meta, .25 / mesh.sweptRadius());
+    mesh.write("drone", meta, SHIELD_ROBOT_RADIUS / mesh.sweptRadius());
     meta << "\n}\n";
     meta.close();
 }
