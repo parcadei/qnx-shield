@@ -8,6 +8,7 @@
 
 typedef struct {
     double throttle, turn, move, strafe, lift;
+    int boost;
 } pilot_input_t;
 
 typedef struct {
@@ -40,10 +41,10 @@ static inline void rover_input(driver_t *d, pilot_input_t in, double dt,
 
     /* First-order rack with faster spring return. Limit curvature before
      * allocating thrust; reserve longitudinal grip even at full lock. */
-    d->rack += (0.52*in.turn - d->rack) * (1 - exp(-(in.turn ? 9 : 14)*dt));
+    d->rack += (0.42*in.turn - d->rack) * (1 - exp(-(in.turn ? 6.5 : 14)*dt));
     double curvature = tan(d->rack) / wheelbase;
     double corner = (braking ? 0.48 : 0.76)*grip;
-    double load = v*v*tan(0.52) / (wheelbase*corner);
+    double load = v*v*tan(0.42) / (wheelbase*corner);
     curvature /= sqrt(1 + load*load);
     d->delta = atan(wheelbase*curvature);
     d->yaw_rate = v*curvature;
@@ -58,8 +59,8 @@ static inline void rover_input(driver_t *d, pilot_input_t in, double dt,
         /* Stop on a tick boundary before engaging the opposite gear. */
         thrust = -symmetric_limit(v/dt, fmin(11.6, 8.5 + 0.34*speed));
     } else {
-        double target = pedal > 0 ? SHIELD_ROAD_SPEED : 6.5;
-        double motor = pedal > 0 ? 10.2 - 0.014*v*v : 6.8;
+        double target = pedal > 0 ? (in.boost ? 14.5 : 8.5) : 6.5;
+        double motor = pedal > 0 ? (in.boost ? 10.2 : 6.8) - 0.014*v*v : 6.8;
         thrust = pedal*fmin(motor, 5*(target-speed));
     }
     /* Rotate the next signed speed rather than adding energy on turns. */
@@ -80,36 +81,35 @@ static inline void drone_input(driver_t *d, pilot_input_t in, double dt,
     double fx = sin(d->heading), fy = cos(d->heading);
     double v = vx*fx + vy*fy, u = vx*fy - vy*fx;
     double speed = hypot(v, u);
-    /* Fast hover pivot; leave thrust for acceleration at cruise. */
-    double authority = fmin(2.35, 10.5/fmax(1, speed));
-    d->yaw_rate += (in.turn*authority - d->yaw_rate)*(1 - exp(-14*dt));
+    /* Reserve forward thrust while banking at sprint speed. */
+    double authority = fmin(1.65, 12.5/fmax(1, speed));
+    d->yaw_rate += (in.turn*authority - d->yaw_rate)*(1 - exp(-10*dt));
     d->yaw_rate = symmetric_limit(d->yaw_rate, authority);
-    double forward = in.throttle*SHIELD_FLIGHT_SPEED, across = 0;
+    double pace = in.boost ? 14.5 : 7.5;
+    double forward = in.throttle*pace, across = 0;
     if (in.move || in.strafe) {
-        double pace = (in.throttle ? SHIELD_FLIGHT_SPEED : fmax(8, speed))
-                      / fmax(1, hypot(in.move, in.strafe));
+        pace /= fmax(1, hypot(in.move, in.strafe));
         forward = in.move*pace;
         across = in.strafe*pace;
-    } else if (in.turn && !in.throttle) {
-        forward = v; /* turn at the current pace */
     }
+    double gain = (in.throttle || in.move || in.strafe) ? 4.5 : 2.6;
     /* Rotating-frame feed-forward plus velocity feedback. Allocate lateral
      * thrust before clipping the longitudinal speed error, not afterwards. */
-    double side = 6*(across-u) + v*d->yaw_rate;
-    double thrust = 6*(forward-v) - u*d->yaw_rate;
+    double side = gain*(across-u) + v*d->yaw_rate;
+    double thrust = gain*(forward-v) - u*d->yaw_rate;
     const double limit = SHIELD_FLIGHT_ACCEL;
     if (in.strafe || in.move) {
         double scale = limit / fmax(limit, hypot(thrust, side));
         thrust *= scale;
         side *= scale;
     } else {
-        side = symmetric_limit(side, 11);
+        side = symmetric_limit(side, 12.5);
         thrust = symmetric_limit(thrust, sqrt(limit*limit - side*side));
     }
     *ax = fx*thrust + fy*side;
     *ay = fy*thrust - fx*side;
     double room = in.lift > 0 ? SHIELD_ARENA_Z_MAX - z : z - SHIELD_ARENA_Z_MIN;
-    double climb = in.lift*fmin(12, sqrt(16*fmax(0, room - 0.08)));
+    double climb = in.lift*fmin(in.boost ? 10.5 : 5.5, sqrt(16*fmax(0, room - 0.08)));
     *az = symmetric_limit(6*(climb-vz), SHIELD_CLIMB_ACCEL);
     double yaw = d->heading + d->yaw_rate*dt;
     d->heading = atan2(sin(yaw), cos(yaw));

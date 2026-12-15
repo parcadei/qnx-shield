@@ -9,7 +9,7 @@ const html = read('index.html').toString();
 const section = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
 
 test('58 ms confirmed playback, no inter-packet thrust decay, same-mode restart', () => {
-  const ctx = { rigs: [{}, {}], sim: { veh: 1 }, smoke: [], rings: [], sparks: [] };
+  const ctx = { free: false, rigs: [{}, {}], sim: { veh: 1 }, smoke: [], rings: [], sparks: [] };
   runInNewContext([section('const clamp =', 'const canvas ='), section('let lastSample;', 'function ingest('),
     section('function axis(value)', 'function cameraFor(')].join('\n'), ctx);
   function packet(seq, x, epoch = 0) {
@@ -47,6 +47,20 @@ test('58 ms confirmed playback, no inter-packet thrust decay, same-mode restart'
   }
   assert(seq / 100 - lastX < .5);
   assert(ctx.renderPose(4600, 1/60).shield.stalled);
+
+  // Switch locally to FREE before the manual telemetry bit catches up.
+  ctx.free = true;
+  for (let i = 0; i < 120; ++i) {
+    const now = 4700 + i * 10;
+    const r = { x: i / 100, y: 0, vx: 1, vy: 0 };
+    ctx.recordPose({ qnx: 1, veh: 1, seq: i, epoch: 2, t: i / 100,
+      shield: r, unfiltered: r, obs: [], drops: [] }, now);
+    ctx.renderPose(now, .01);
+  }
+  const lag = runInNewContext('lastSample.time - cursor', ctx);
+  assert(Math.abs(lag + 10 - 58) < 1, 'FREE playout reserve before the frame step');
+  ctx.renderPose(5956, .066);
+  assert(runInNewContext('cursor <= lastSample.time', ctx), 'long frames cannot outrun telemetry');
 });
 
 test('animated CAD stays within the 250 mm hull and the wheels meet the deck', () => {

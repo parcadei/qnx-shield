@@ -938,7 +938,7 @@ static void test_manual_rover(void) {
                 rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
                 assert(d.yaw_rate == 0 && ax == 0 && ay == 0);
             }
-            if (turn) assert(turn*d.delta > .5);
+            if (turn) assert(fabs(turn*d.delta - .42*(1-exp(-6.5*.5))) < 1e-8);
             keys.throttle = 1;
             for (int k = 0; k < 400; ++k) {
                 double prev = speed;
@@ -951,7 +951,16 @@ static void test_manual_rover(void) {
                 assert(speed >= prev - 1e-8 && speed <= SHIELD_ROAD_SPEED + 1e-8);
                 assert(fabs(vx*cos(d.heading) - vy*sin(d.heading)) < 1e-7);
             }
-            assert(speed > (surface ? 6 : 14));
+            assert(speed > (surface ? 6 : 8.4) && speed <= 8.5);
+            keys.boost = 1;
+            for (int k = 0; k < 400; ++k) {
+                rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
+                vx += dt*ax; vy += dt*ay;
+                align_rover(&d, vx, vy);
+                assert(hypot(vx, vy) >= speed - 1e-8);
+                speed = hypot(vx, vy);
+            }
+            assert(speed > (surface ? 12 : 14.4) && speed <= 14.501);
             keys = (pilot_input_t){0};
             for (int k = 0; k < 100; ++k) {
                 rover_input(&d, keys, dt, vx, vy, 0, 0, grip, &ax, &ay);
@@ -1027,15 +1036,24 @@ static void test_manual_drone(void) {
         assert(hypot(ax, ay) <= SHIELD_FLIGHT_ACCEL + 1e-8);
         vx += ax*.005; vy += ay*.005;
     }
-    assert(vx*sin(d.heading) + vy*cos(d.heading) > 14);
+    assert(vx*sin(d.heading) + vy*cos(d.heading) > 7.49);
+    assert(hypot(vx, vy) < 7.52 && fabs(d.yaw_rate - 1.65) < .001);
     assert(fabs(vx*cos(d.heading) - vy*sin(d.heading)) < .1);
-    keys = (pilot_input_t){.throttle = -1};
+    keys = (pilot_input_t){.throttle = -1, .boost = 1};
     for (int k = 0; k < 450; ++k) {
         drone_input(&d, keys, .005, vx, vy, 3, 0, &ax, &ay, &az);
         vx += ax*.005; vy += ay*.005;
     }
     assert(vx*sin(d.heading)+vy*cos(d.heading) < -14);
     d = (driver_t){0};
+    drone_input(&d, (pilot_input_t){0}, .005, 1, 2, 3, 0, &ax, &ay, &az);
+    assert(fabs(ax + 2.6) < 1e-9 && fabs(ay + 5.2) < 1e-9);
+    for (int boost = 0; boost <= 1; ++boost) {
+        keys = (pilot_input_t){.move = 1, .strafe = 1, .lift = 1, .boost = boost};
+        double v = (boost ? 14.5 : 7.5)/sqrt(2);
+        drone_input(&d, keys, .005, v, v, 10, boost ? 10.5 : 5.5, &ax, &ay, &az);
+        assert(hypot(ax, ay) < 1e-8 && az == 0);
+    }
     keys = (pilot_input_t){.strafe = 1, .move = 1, .lift = 1};
     drone_input(&d, keys, .005, 0, 11, 3, 0, &ax, &ay, &az);
     assert(ax > 0 && ay < 0 && az == SHIELD_CLIMB_ACCEL);

@@ -12,7 +12,7 @@
  *   "fault=4" (Watchdog/Kill AI), "mode=0" (HUMAN_COLLAB warrant), "mode=1" (CAGED_FAST warrant),
  *   "mode=2" (ESTOP warrant), "tamper=1" (Send tampered 128B warrant -> proves MAC rejection!),
  *   "dyn=0|1" (Toggle static vs dynamic moving obstacle swarm),
- *   "pilot=throttle,turn,move,strafe,lift" (unit axes), "pilot=off",
+ *   "pilot=throttle,turn,move,strafe,lift[,boost]" (unit axes), "pilot=off",
  *   "vehicle=0|1", "drive=ax,ay[,az]", "spawn=x,y,vx,vy", "drop=1|auto|x,y",
  *   Prefix vehicle/scenario/reset with "free:" to respawn in neutral.
  *   "scenario=0..5" (Switch between 6 canonical showcase scenarios), "reset=1" (Reset both robots)
@@ -1045,11 +1045,13 @@ int main(int argc, char **argv) {
             cbuf[cn] = '\0';
             int free_reset = strncmp(cbuf, "free:", 5) == 0;
             if (free_reset) memmove(cbuf, cbuf + 5, (size_t)cn + 1 - 5);
-            double v[5] = {0};
+            double v[6] = {0};
             if (strcmp(cbuf, "pilot=off") == 0) {
                 driving = piloting = 0;
                 drive_until_ns = 0;
-            } else if (strncmp(cbuf, "pilot=", 6) == 0 && parse_vector(cbuf + 6, v, 5)) {
+            } else if (strncmp(cbuf, "pilot=", 6) == 0 &&
+                       (parse_vector(cbuf + 6, v, 5) ||
+                        (parse_vector(cbuf + 6, v, 6) && (v[5] == 0 || v[5] == 1)))) {
                 if (!piloting) {
                     /* Take over on the current course, facing down the long
                      * straight after a reset. Neither side follows the other's
@@ -1059,7 +1061,7 @@ int main(int argc, char **argv) {
                     queue_event(ev_buf, "MANUAL DRIVE override");
                 }
                 for (int i = 0; i < 5; ++i) v[i] = clamp_axis(v[i], 1);
-                input = (pilot_input_t){v[0], v[1], v[2], v[3], v[4]};
+                input = (pilot_input_t){v[0], v[1], v[2], v[3], v[4], (int)v[5]};
                 /* Lost key-up: go neutral well before the FREE lease ends. */
                 input_until_ns = tick_ns + 450000000ULL;
                 drive_until_ns = tick_ns + 3000000000ULL;

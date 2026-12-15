@@ -130,7 +130,7 @@ def _motion_command(key: str, value: object) -> str | None:
         fields = value
     else:
         return None
-    if len(fields) not in {"pilot": (5,), "drive": (2, 3), "spawn": (4,), "drop": (2,)}[key]:
+    if len(fields) not in {"pilot": (5, 6), "drive": (2, 3), "spawn": (4,), "drop": (2,)}[key]:
         return None
     try:
         numbers = [float(v) for v in fields]
@@ -138,7 +138,8 @@ def _motion_command(key: str, value: object) -> str | None:
         return None
     if not all(math.isfinite(n) for n in numbers):
         return None
-    if key == "pilot" and any(abs(n) > 1 for n in numbers):
+    if key == "pilot" and (any(abs(n) > 1 for n in numbers[:5]) or
+                           (len(numbers) == 6 and numbers[5] not in (0, 1))):
         return None
     return key + "=" + ",".join(f"{n:.3f}" for n in numbers)
 
@@ -327,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         # Enter FREE atomically with a respawn. Separate UDP packets can
         # straddle a tick and let AUTO accelerate before the neutral axes.
         neutral = [0, 0, 0, 0, 0]
-        prefix = "free:" if data.get("pilot") == neutral and _motion_command("pilot", data["pilot"]) else ""
+        prefix = "free:" if data.get("pilot") in (neutral, neutral + [0]) and _motion_command("pilot", data["pilot"]) else ""
         if data.get("vehicle") in (0, 1, "0", "1") and not isinstance(data["vehicle"], bool):
             msg = f"{prefix}vehicle={int(data['vehicle'])}"
             _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))

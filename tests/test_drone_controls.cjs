@@ -16,7 +16,7 @@ function cockpit(veh = 1) {
   let now = 0;
   const sent = [];
   const ctx = {
-    sim: { veh }, free: true, all: () => [], performance: { now: () => now },
+    $: () => ({ classList: { toggle() {} } }), sim: { veh }, free: true, all: () => [], performance: { now: () => now },
     command: async data => { sent.push([...data.pilot]); },
   };
   const sample = runInNewContext([
@@ -38,23 +38,31 @@ function cockpit(veh = 1) {
 
 test('Drone inputs survive repeat packets; no HTTP clock or velocity feedback required', async () => {
   const tick = cockpit();
-  for (let i = 0; i < 30; i++) assert.deepEqual(await tick('w'), [1, 0, 0, 0, 0]);
-  assert.deepEqual(await tick('s'), [-1, 0, 0, 0, 0]);
-  assert.deepEqual(await tick(), [0, 0, 0, 0, 0]);
+  for (let i = 0; i < 30; i++) assert.deepEqual(await tick('w'), [1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(await tick('s'), [-1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(await tick(), [0, 0, 0, 0, 0, 0]);
 });
 
 test('Drone yaw, movement and climb use independent keys', async () => {
   const tick = cockpit();
-  assert.deepEqual(await tick('w', 'a', 'q'), [1, 1, 0, 0, 1]);
-  assert.deepEqual(await tick('S', 'D', 'E'), [-1, -1, 0, 0, -1]);
-  assert.deepEqual(await tick('arrowleft', 'arrowdown'), [0, 0, -1, 1, 0]);
-  assert.deepEqual(await tick('arrowright', 'arrowup'), [0, 0, 1, -1, 0]);
+  assert.deepEqual(await tick('w', 'a', 'q'), [1, 1, 0, 0, 1, 0]);
+  assert.deepEqual(await tick('S', 'D', 'E'), [-1, -1, 0, 0, -1, 0]);
+  assert.deepEqual(await tick('arrowleft', 'arrowdown'), [0, 0, -1, 1, 0, 0]);
+  assert.deepEqual(await tick('arrowright', 'arrowup'), [0, 0, 1, -1, 0, 0]);
 });
 
 test('Rover arrows and pedals use the same axes, including opposing inputs', async () => {
   const tick = cockpit(0);
-  assert.deepEqual(await tick('arrowleft'), [0, 1, 0, 0, 0]);
-  assert.deepEqual(await tick('arrowup', 'd'), [1, -1, 0, 0, 0]);
-  assert.deepEqual(await tick('s', 'arrowright'), [-1, -1, 0, 0, 0]);
-  assert.deepEqual(await tick('w', 's', 'a', 'd'), [0, 0, 0, 0, 0]);
+  assert.deepEqual(await tick('arrowleft'), [0, 1, 0, 0, 0, 0]);
+  assert.deepEqual(await tick('arrowup', 'd'), [1, -1, 0, 0, 0, 0]);
+  assert.deepEqual(await tick('s', 'arrowright'), [-1, -1, 0, 0, 0, 0]);
+  assert.deepEqual(await tick('w', 's', 'a', 'd'), [0, 0, 0, 0, 0, 0]);
+});
+
+test('Shift engages and releases turbo without dropping the motion axes', async () => {
+  for (const veh of [0, 1]) {
+    const tick = cockpit(veh);
+    assert.deepEqual(await tick('shift', 'W', 'a'), [1, 1, 0, 0, 0, 1]);
+    assert.deepEqual(await tick('w', 'a'), [1, 1, 0, 0, 0, 0]);
+  }
 });

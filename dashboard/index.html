@@ -556,6 +556,7 @@
         white-space: nowrap;
       }
       #drive output {
+        position: relative;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -564,6 +565,18 @@
         color: var(--mint);
         min-width: 88px;
       }
+      #drive.boost output::before {
+        content: 'BOOST';
+        position: absolute;
+        bottom: calc(50% + 5px);
+        width: 38px;
+        text-align: center;
+        font: 800 9px/10px var(--mono);
+        letter-spacing: .6px;
+        color: var(--gold);
+      }
+      #drive.boost .speedMeter { box-shadow: 0 0 9px #ffb836aa; }
+      #drive.boost .speedMeter i { background: var(--gold); }
       .speedMeter {
         display: inline-block;
         width: 38px;
@@ -1436,7 +1449,7 @@
           <kbd title="Accelerate">W</kbd><kbd title="Brake / reverse">S</kbd>
           <kbd class="keyPair" title="Turn left">A</kbd><kbd title="Turn right">D</kbd>
           <kbd class="flight keyPair" title="Rise">Q</kbd><kbd class="flight" title="Descend">E</kbd>
-          <output title="Live speed (0–15 m/s)"><span class="speedMeter" aria-hidden="true"><i id="driveSpeedBar"></i></span><span id="driveSpeed">0.0 m/s</span></output>
+          <output title="Live speed (0–15 m/s) · Hold Shift to boost"><span class="speedMeter" aria-hidden="true"><i id="driveSpeedBar"></i></span><span id="driveSpeed">0.0 m/s</span></output>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -2034,8 +2047,8 @@
         $('#raw .vehicleName').textContent = flying ? 'UNFILTERED DRONE' : 'UNFILTERED AI';
         $('#protected .vehicleName').textContent = flying ? 'QNX-SHIELD AERIAL · QNX 8.0' : 'QNX-SHIELD · QNX 8.0';
         $('#wreckTitle').textContent = flying ? 'UNFILTERED DRONE DESTROYED' : 'UNFILTERED AI DESTROYED';
-        $('#drive').title = flying ? 'W/S accelerate & brake through reverse · A/D yaw · ↑↓←→ move & strafe · Q/E rise & fall'
-          : 'W/S forward & reverse · A/D turn';
+        $('#drive').title = flying ? 'W/S fly forward & back · A/D yaw · ↑↓←→ move & strafe · Q/E rise & fall · Shift boost'
+          : 'W/S forward & reverse · A/D turn · Shift boost';
         resetChart();
         conditions = flying ? airConditions : groundConditions;
         all('#weather button').forEach((b, i) => {
@@ -2043,6 +2056,7 @@
           b.title = conditions[i];
         });
         held.clear();
+        $('#drive').classList.remove('boost');
         driveChanged = false;
         pilot = neutral();
         drive = flying ? [0, 0, 0] : [0, 0];
@@ -2275,7 +2289,7 @@
       const lerp = (a, b, f) => a + (b - a) * f;
       const wrapAngle = (a) => atan2(sin(a), cos(a));
       const tracks = { unfiltered: [], shield: [], obs: [], drops: [] };
-      let cursor, playbackRate;
+      let cursor, playbackRate, autoHorizon;
       function recordPose(state, now) {
         const prev = lastSample;
         const reset =
@@ -2293,6 +2307,11 @@
         if (reset) {
           cursor = time;
           playbackRate = 0;
+          autoHorizon = 180;
+        } else if (state.qnx) {
+          // Widen on delivery gaps, recover slowly between bursts.
+          const gap = now - prev.arrived;
+          autoHorizon = clamp(max(autoHorizon - gap * .01, gap * 2), 160, 240);
         }
         lastSample = { t: state.t, seq: state.seq, scen: state.scen, veh: state.veh,
           epoch: state.epoch, time, arrived: now, qnx: state.qnx };
@@ -2349,15 +2368,15 @@
         const age = now - lastSample.arrived;
         if (lastSample.qnx) {
           // Elastic playout: drain a fraction of the confirmed simulation
-          // time each frame. In steady state the reserve is ~180 ms of
-          // wall time at ANY guest speed. Shorter response for manual input.
+          // time each frame. Target 58 ms of wall time in FREE, or
+          // 160–240 ms in AUTO, independent of guest speed.
           // Smooth rate changes, not the absolute packet timestamps.
           cursor = max(cursor, tracks.shield[0].time);
           const reserve = lastSample.time - cursor;
-          const horizon = sim.manual ? 85 : 180;
+          const horizon = free ? 58 : autoHorizon;
           playbackRate += (min(1.35, reserve / horizon) - playbackRate) * (1 - exp(-dt * 16));
-          const rate = min(playbackRate, reserve / 80);
-          cursor += dt * 1000 * rate;
+          const rate = min(playbackRate, reserve / (free ? 58 : 80));
+          cursor += min(reserve, dt * 1000 * rate);
         }
         const at = lastSample.qnx ? cursor : now - 58;
         function sample(list) {
@@ -5772,14 +5791,14 @@ void main(){
       // Only send normalized axes. The 200 Hz plant owns both vehicles'
       // heading and acceleration, independent of render and HTTP cadence.
       const driverSide = () => viewport === 2 ? 0 : 1;
-      const neutral = () => [0, 0, 0, 0, 0];
+      const neutral = () => [0, 0, 0, 0, 0, 0];
       let pilot = neutral(), lastDrive = -Infinity;
       function setFree(enabled) {
         if (enabled === free) return;
         free = enabled;
         select('#control', +free);
-        if (!free && held.size) releaseKeys();
-        else sendDrive();
+        if (!free) releaseKeys();
+        sendDrive();
       }
       let sendingDrive = false, driveChanged = false;
       async function sendDrive() {
@@ -5799,11 +5818,13 @@ void main(){
       function updateDrive() {
         const lit = Array.from(held, (k) => sim.veh ? k.toUpperCase() : keyMap[k] || k.toUpperCase());
         all('#drive kbd').forEach((k) => k.classList.toggle('on', lit.includes(k.textContent)));
+        const boost = lit.includes('SHIFT');
+        $('#drive').classList.toggle('boost', boost);
         const axis = (pos, neg) => Number(lit.includes(pos)) - Number(lit.includes(neg));
         pilot = [axis('W', 'S'), axis('A', 'D'), axis('ARROWUP', 'ARROWDOWN'),
-          axis('ARROWLEFT', 'ARROWRIGHT'), axis('Q', 'E')];
-        if (held.size && !free) setFree(true);
-        else sendDrive();
+          axis('ARROWLEFT', 'ARROWRIGHT'), axis('Q', 'E'), Number(boost)];
+        if (free) sendDrive();
+        else if (lit.some(k => k !== 'SHIFT')) setFree(true);
       }
       function releaseKeys() {
         if (held.size) {
@@ -5850,7 +5871,7 @@ void main(){
         if (e.repeat) return;
         if (/^[1-4]$/.test(k)) {
           $(`[data-attack][aria-keyshortcuts="${k}"]`).click();
-        } else if (motion) {
+        } else if (motion || k === 'shift') {
           held.add(k);
           updateDrive();
         } else if (k === 'k' || k === 'p') $('#toggle' + k.toUpperCase()).click();
