@@ -23,7 +23,7 @@ namespace {
 using std::uint32_t;
 using std::uint64_t;
 constexpr int width = 512, height = 512, nx = 24, ny = 8, nz = 16;
-constexpr int floorSpp = 128, probeSpp = 768, bounces = 3;
+constexpr int floorSpp = 64, probeSpp = 512, bounces = 3;
 constexpr uint32_t seed = 0x7c31b52d;
 constexpr float pi = std::numbers::pi_v<float>, epsilon = 0.0001f;
 enum Axis { X, Y, Z };
@@ -38,7 +38,7 @@ struct Vec {
     constexpr Vec operator*(float k) const { return {x*k, y*k, z*k}; }
 };
 
-constexpr Vec low{-12, 0, -8}, high{12, 7, 8};
+constexpr Vec low{-30, 0, -20}, high{30, 14, 20};
 constexpr float panelX = 1.5f, panelZ = 1.f;
 constexpr Vec concrete{.12f,.13f,.15f}, deck{.08f,.09f,.11f}, slate{.14f,.16f,.19f};
 constexpr Vec steel{.10f,.11f,.13f}, curb{.24f,.26f,.29f};
@@ -82,10 +82,10 @@ struct Bank {
     }
 };
 
-constexpr int bankCount = 11, maxSolids = 32;
-constexpr float pierDepth = .28f, trussBottom = 6.1f;
+constexpr int bankCount = 11, maxSolids = 48;
+constexpr float pierDepth = .28f, trussBottom = high.y - .9f;
 // Six room faces are implicit in trace(). The flat array holds the
-// other 27 solids; the 28 wall emitters lie flush with the room faces.
+// piers and trusses; the wall emitters lie flush with the room faces.
 struct Scene {
     std::array<Box, maxSolids> solids{};
     int size = 0;
@@ -116,24 +116,24 @@ struct Scene {
                 box(l,r,rho);
             };
             trim(0, high[t], .08f, .16f, curb);
-            int count = a == X ? 3 : 4;
+            int count = a == X ? 6 : 10;
             float pitch = 2*high[t]/count;
             for (int i=1; i<count; ++i)
                 trim(i*pitch-high[t], .16f, pierDepth, high.y, slate);
             if (a == X) for (float k : {-1.f,1.f})
                 trim(k*(high[t]-pierDepth/2), pierDepth/2, pierDepth, high.y, slate);
             clusters[group++] = {first,size};
-            bank(a,wall,-s,5.6f,.18f,pitch,pitch-.64f,count,cyan*6.6f);
+            bank(a,wall,-s,high.y-1.4f,.18f,pitch,pitch-.64f,count,cyan*6.6f);
             bank(a,wall,-s,.7f,.22f,pitch,pitch-.96f,count,amber*5.8f);
         }
         int first = size;
-        for (float z : {-5.6f,-1.8f,1.8f,5.6f})
-            box({low.x,trussBottom,z-.09f},{high.x,6.55f,z+.09f},steel);
-        for (float x : {-8.5f,8.5f})
-            box({x-.09f,6.25f,low.z},{x+.09f,6.59f,high.z},steel);
-        for (float z : {-3.75f,0.f,3.75f}) {
-            box({-10.f,6.96f,z-.55f},{10.f,high.y,z+.55f},deck);
-            bank(Y,6.96f,-1,z,1.1f,21,20,1,white*12.f);
+        for (float z : {-15.f,-5.f,5.f,15.f})
+            box({low.x,trussBottom,z-.09f},{high.x,high.y-.45f,z+.09f},steel);
+        for (float x : {-21.f,21.f})
+            box({x-.09f,high.y-.75f,low.z},{x+.09f,high.y-.41f,high.z},steel);
+        for (float z : {-10.f,0.f,10.f}) {
+            box({-25.f,high.y-.04f,z-1.25f},{25.f,high.y,z+1.25f},deck);
+            bank(Y,high.y-.04f,-1,z,2.5f,51,50,1,white*12.f);
         }
         clusters[group] = {first,size};
     }
@@ -324,7 +324,7 @@ Vec primaryLighting(Vec p, Pcg32& rng) {
     for (const Bank& light : scene.banks) {
         if ((p[light.axis]-light.plane)*light.sign <= 0) continue;
         Fan fan(p,light);
-        // 3 x 48 overhead + 28 x 4 wall strata per 256 paths.
+        // Denser transverse sampling for the wider overhead strips.
         int strata = (light.axis == Y ? 48 : 4) * (sphere ? probeSpp : floorSpp)/256;
         double sum = 0;
         for (int i=0; i<light.count; ++i) {
@@ -493,7 +493,7 @@ float noise(float x, float y, uint32_t salt) {
 }
 
 Material material(float x, float z) {
-    // Sixteen panels on each axis; use world-space derivatives to account
+    // Forty panels on each axis; use world-space derivatives to account
     // for the non-square texels. Preserve a crisp two-texel beveled joint.
     float u = x/panelX, v = z/panelZ;
     float tile = noise(std::floor(u),std::floor(v),1);
@@ -656,7 +656,7 @@ int main() try {
   "seed": )" << seed << R"(,
   "bounces": )" << bounces << R"(,
   "bay_bounds": {
-    "min": [-12, 0, -8], "max": [12, 7, 8], "size": [24, 7, 16]
+    "min": [-30, 0, -20], "max": [30, 14, 20], "size": [60, 14, 40]
   },
   "lightmap": {
     "file": "bay_lightmap.bin",
@@ -666,7 +666,7 @@ int main() try {
     "samples_per_texel": )" << floorSpp << R"(,
     "irradiance_convention": "E_over_pi_linear_hdr",
     "alpha_channel": "hemispheric_ao",
-    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
+    "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "stats": )" << floorStats << R"(,
     "sha256": ")" << floorHash << R"("
   },
@@ -675,7 +675,7 @@ int main() try {
     "width": )" << width << R"(, "height": )" << height << R"(,
     "channels": 4, "format": "RGBA8",
     "bytes": )" << surface.size() << R"(,
-    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
+    "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "normal_xy": "RG * 2 - 1; tangent +X, bitangent +Z",
     "roughness": "B", "seam_wear": "A",
     "panel_m": [1.5, 1.0],
@@ -688,7 +688,7 @@ int main() try {
     "layout": "((z * ny + y) * nx + x) * 4",
     "bytes": )" << cells.size() << R"(,
     "samples_per_probe": )" << probeSpp << R"(,
-    "uvw_mapping": "u=(x+12)/24, v=y/7, w=(z+8)/16",
+    "uvw_mapping": "u=(x+30)/60, v=y/14, w=(z+20)/40",
     "stats": )" << probeStats << R"(,
     "sha256": ")" << probeHash << R"("
   }

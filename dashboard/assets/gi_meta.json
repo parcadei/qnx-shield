@@ -3,35 +3,35 @@
   "seed": 2083632429,
   "bounces": 3,
   "bay_bounds": {
-    "min": [-12, 0, -8], "max": [12, 7, 8], "size": [24, 7, 16]
+    "min": [-30, 0, -20], "max": [30, 14, 20], "size": [60, 14, 40]
   },
   "lightmap": {
     "file": "bay_lightmap.bin",
     "width": 512, "height": 512,
     "channels": 4, "format": "RGBA32F",
     "bytes": 4194304,
-    "samples_per_texel": 128,
+    "samples_per_texel": 64,
     "irradiance_convention": "E_over_pi_linear_hdr",
     "alpha_channel": "hemispheric_ao",
-    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
+    "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "stats": {
-      "min_rgb": [0.185743526, 0.232350737, 0.283043623],
-      "max_rgb": [1.39500988, 1.68658388, 2.08656979],
-      "mean_rgb": [0.951949513, 1.09845327, 1.30807342],
-      "min_ao": 0.2421875, "max_ao": 1, "nan_count": 0
+      "min_rgb": [0.0158988554, 0.0231346935, 0.0226433314],
+      "max_rgb": [1.46203041, 1.74842989, 2.19919634],
+      "mean_rgb": [0.923763896, 1.08057695, 1.32939819],
+      "min_ao": 0.234375, "max_ao": 1, "nan_count": 0
     },
-    "sha256": "0d9ac4a08308f876acb69b9a826621084fb90665117535477bdb40e74a5e8be6"
+    "sha256": "166e200b11096a13fbc5bb7bc274f053ac8fcbf549b4d5ddae33ac905abe952b"
   },
   "floor_pbr": {
     "file": "bay_floor_pbr.bin",
     "width": 512, "height": 512,
     "channels": 4, "format": "RGBA8",
     "bytes": 1048576,
-    "uv_mapping": "u=(x+12)/24, v=(z+8)/16",
+    "uv_mapping": "u=(x+30)/60, v=(z+20)/40",
     "normal_xy": "RG * 2 - 1; tangent +X, bitangent +Z",
     "roughness": "B", "seam_wear": "A",
     "panel_m": [1.5, 1.0],
-    "sha256": "ed1508a11fb02d9b1d39c894dc74034a537eb7585487ab2e2a3ac337cc8e70af"
+    "sha256": "c56438c81e88846e2efcd35f098a12bde232c7a568b729b45eb740f16708b8be"
   },
   "probes": {
     "file": "bay_probes.bin",
@@ -39,14 +39,14 @@
     "channels": 4, "format": "RGBA32F",
     "layout": "((z * ny + y) * nx + x) * 4",
     "bytes": 49152,
-    "samples_per_probe": 768,
-    "uvw_mapping": "u=(x+12)/24, v=y/7, w=(z+8)/16",
+    "samples_per_probe": 512,
+    "uvw_mapping": "u=(x+30)/60, v=y/14, w=(z+20)/40",
     "stats": {
-      "min_rgb": [0.0373066217, 0.0487028286, 0.0605896115],
-      "max_rgb": [2.67506719, 3.18693185, 4.07616949],
-      "mean_rgb": [0.53748103, 0.644873111, 0.764531249],
-      "min_vis": 0.115885414, "max_vis": 1, "nan_count": 0
+      "min_rgb": [0.0348979272, 0.0983008444, 0.104842067],
+      "max_rgb": [1.71268654, 2.02816272, 2.5364418],
+      "mean_rgb": [0.513461248, 0.614692951, 0.760969604],
+      "min_vis": 0.7421875, "max_vis": 1, "nan_count": 0
     },
-    "sha256": "d8a648d037893adee281b32df87bc2c950ddc7cbb6997336c24c90b37cca088e"
+    "sha256": "05000e52b477450b058ea09bf6e26da8570297486b1a2c665b325a00e031831b"
   }
 }

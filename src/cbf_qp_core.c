@@ -36,7 +36,7 @@
 #define MAX_CONSTRAINTS 32
 #define DYKSTRA_SWEEPS  16
 #define LOOKAHEAD_STEPS 18
-#define DROP_STEPS      23
+#define DROP_STEPS      28  /* 1.40 s covers a 9 m free fall */
 #define LOOKAHEAD_DT    0.05
 #define DROP_CENTER_M   0.05
 #define EPS_NORM        1e-9
@@ -278,7 +278,7 @@ static void solve_cbf_qp_dykstra(
  * Forward-simulates the robot (under candidate acceleration for 0.45 s then coasting,
  * speed-clamped to max_speed_mps) and all moving obstacles with arena wall bounces.
  * Returns the minimum physical clearance (meters) across all obstacles and arena walls.
- * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(23 * n_obs)).
+ * Strictly stack-allocated (0 B data / 0 B bss, zero malloc, bounded O(DROP_STEPS * n_obs)).
  */
 static double rollout_min_clearance(
     const cbf_shield_ctx_t *ctx,

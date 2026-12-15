@@ -521,7 +521,7 @@ static void test_parked_dead_center_drop(void) {
             cbf_shield_init(&ctx, 1, 2);
             shield_filter_io_t io = {0};
             shield_cmd_reply_t rep;
-            const double x = confined ? 11.4 : 0.0;
+            const double x = confined ? ctx.arena_half_w - 0.6 : 0.0;
             io.state.x = x;
             if (confined) {
                 io.n_obstacles = 1;
@@ -529,7 +529,7 @@ static void test_parked_dead_center_drop(void) {
             }
             io.n_drops = 1;
             shield_drop_t *d = &io.drops[0];
-            *d = (shield_drop_t){x - 0.02 * offset, 0, 5.5, 0, 0, 0, 0.45};
+            *d = (shield_drop_t){x - 0.02 * offset, 0, SHIELD_DROP_HEIGHT, 0, 0, 0, 0.45};
             for (int step = 0; d->z > 0.0; ++step) {
                 io.cmd.timestamp_ns = (uint64_t)(step + 1) * 5000000ULL;
                 cbf_shield_filter(&ctx, &io, io.cmd.timestamp_ns, &rep);
@@ -566,7 +566,7 @@ static void test_3d_overhead_drop_evasion(void) {
         io.obstacles[0] = (shield_obstacle_t){1.20, 0.0, 0.0, 0.0, 0.30};
         io.n_drops = 1;
         shield_drop_t *d = &io.drops[0];
-        *d = (shield_drop_t){0.0, 0.0, 5.5, 0.0, 0.0, 0.0, 0.45};
+        *d = (shield_drop_t){0.0, 0.0, SHIELD_DROP_HEIGHT, 0.0, 0.0, 0.0, 0.45};
         if (drift) {
             /* Arrange for a known time of flight and a landing near the origin. */
             const double flight = 0.80;
@@ -578,7 +578,7 @@ static void test_3d_overhead_drop_evasion(void) {
         }
         const double ux = 0.0, uy = 0.0; /* zero acceleration, initially at rest */
         int evading = 0;
-        for (int step = 0; d->z > 0.0 && step < 250; ++step) {
+        for (int step = 0; d->z > 0.0 && step < 300; ++step) {
             double t_drop = (d->vz + sqrt(d->vz * d->vz + 2.0 * g * d->z)) / g;
             io.cmd.timestamp_ns = (uint64_t)(step + 1) * 5000000ULL;
             cbf_shield_filter(&ctx, &io, io.cmd.timestamp_ns, &rep);
@@ -614,18 +614,18 @@ static void test_3d_overhead_drop_evasion(void) {
     cbf_shield_init(&ctx, 1, 2);
     shield_filter_io_t io = {0};
     shield_cmd_reply_t rep;
-    io.state.x = 10.9;
-    /* React immediately to non-centered drops from 5.5 m, but not above the 1.15 s horizon. */
+    io.state.x = ctx.arena_half_w - 1.1;
+    /* React immediately to non-centered drops from 9 m, but not above the 1.40 s horizon. */
     io.n_drops = 1;
-    io.drops[0] = (shield_drop_t){10.7, 0, 5.5, 0, 0, 0, 0.45};
+    io.drops[0] = (shield_drop_t){io.state.x - 0.2, 0, SHIELD_DROP_HEIGHT, 0, 0, 0, 0.45};
     cbf_shield_filter(&ctx, &io, 0, &rep);
     assert(rep.clamped && rep.min_barrier_h < 0.0);
-    io.drops[0].z = 6.7;
+    io.drops[0].z = 10.0;
     cbf_shield_filter(&ctx, &io, 0, &rep);
     assert(!rep.clamped && rep.min_barrier_h > 0.0);
     io.drops[0].z = 0.0;
     io.n_drops = UINT32_MAX;
-    io.drops[1] = (shield_drop_t){10.9, 0.0, 2.0, 0.0, 0.0, 0.0, 0.42};
+    io.drops[1] = (shield_drop_t){io.state.x, 0.0, 2.0, 0.0, 0.0, 0.0, 0.42};
     cbf_shield_filter(&ctx, &io, 0, &rep);
     assert(rep.ax_safe < 0.0 && ctx.stats.total_violations == 0);
     io.drops[1].z = 0.35;
@@ -645,16 +645,16 @@ static void test_3d_overhead_drop_evasion(void) {
 static void test_stadium(void) {
     const double dt = 0.005, g = SHIELD_GRAVITY_MPS2;
     const double flight = sqrt(2.0 * SHIELD_DROP_HEIGHT / g);
-    assert(SHIELD_DROP_HEIGHT == 5.5 && flight >= 1.05 && flight < 1.15);
+    assert(SHIELD_DROP_HEIGHT == 9.0 && flight >= 1.35 && flight < 1.40);
     for (int mode = 0; mode < 2; ++mode) {
         for (int cond = 0; cond < 3; ++cond) {
             cbf_shield_ctx_t ctx;
             cbf_shield_init(&ctx, 1, 2);
-            assert(ctx.arena_half_w == 12 && ctx.arena_half_h == 8);
+            assert(ctx.arena_half_w == 30 && ctx.arena_half_h == 20);
             shield_warrant_128b_t w = {0};
             w.requested_mode = (uint16_t)mode;
             w.nonce = 1;
-            w.max_speed_mps = mode ? 9.0 : 6.0;
+            w.max_speed_mps = mode ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
             w.max_accel_mps2 = mode ? 15.0 : 12.0;
             w.safety_margin_m = mode ? 0.20 : 0.35;
             w.cbf_gamma = mode ? 2.6 : 2.2;
@@ -667,7 +667,7 @@ static void test_stadium(void) {
             io.friction_mu = cond == 2 ? 0.65 : cond == 1 ? 0.40 : 1.0;
             cbf_shield_filter(&ctx, &io, 1, &rep);
             assert(!rep.clamped && rep.ax_safe == 3 && rep.ay_safe == -2);
-            io.state.x = -7;
+            io.state.x = -0.75 * ctx.arena_half_w;
             io.state.vx = w.max_speed_mps;
             io.cmd.ax = 6;
             io.cmd.ay = 0;
@@ -676,7 +676,7 @@ static void test_stadium(void) {
             d->x = io.state.x + flight * io.state.vx;
             d->radius = 0.42;
             d->z = SHIELD_DROP_HEIGHT;
-            for (int step = 0; step < 1600; ++step) {
+            for (int step = 0; step < 2600; ++step) {
                 double t = step * dt;
                 io.wind_ax = cond == 2 ? 1.25 * sin(0.75 * t) : 0;
                 io.wind_ay = cond == 2 ? 1.45 * cos(0.55 * t) : 0;
@@ -688,8 +688,8 @@ static void test_stadium(void) {
                 io.state.vy += (rep.ay_safe + io.wind_ay) * dt;
                 io.state.x += io.state.vx * dt;
                 io.state.y += io.state.vy * dt;
-                assert(fabs(io.state.x) <= 12 - ctx.robot_radius);
-                assert(fabs(io.state.y) <= 8 - ctx.robot_radius);
+                assert(fabs(io.state.x) <= ctx.arena_half_w - ctx.robot_radius);
+                assert(fabs(io.state.y) <= ctx.arena_half_h - ctx.robot_radius);
                 if (io.n_drops) {
                     d->z += (d->vz - 0.5 * g * dt) * dt;
                     d->vz -= g * dt;
@@ -700,10 +700,10 @@ static void test_stadium(void) {
                 }
             }
             assert(io.n_drops == 0 && ctx.stats.total_violations == 0);
-            assert(io.state.x > 9.0); /* no permanent brake after the impact */
+            assert(io.state.x > ctx.arena_half_w - 3.0); /* no permanent brake after the impact */
         }
     }
-    puts("[PASS] test_stadium: open drive, 5.5m drops and end walls (2 modes x 3 surfaces)");
+    puts("[PASS] test_stadium: open drive, 9m drops and end walls (2 modes x 3 surfaces)");
 }
 
 static void test_straight_wall_approach(void) {
@@ -712,7 +712,7 @@ static void test_straight_wall_approach(void) {
     ctx.max_speed_mps = 6.0;
     ctx.max_accel_mps2 = 12.0;
     shield_filter_io_t io = {0};
-    io.state.x = -9;
+    io.state.x = -ctx.arena_half_w + 3;
     io.state.y = -0.75;
     io.cmd.ax = -6;
     io.n_obstacles = 2;
@@ -724,9 +724,9 @@ static void test_straight_wall_approach(void) {
         assert(fabs(rep.ay_safe) < 1e-9); /* no steering toward distant pylons */
         io.state.vx += rep.ax_safe * 0.005;
         io.state.x += io.state.vx * 0.005;
-        assert(io.state.x >= -12 + ctx.robot_radius);
+        assert(io.state.x >= -ctx.arena_half_w + ctx.robot_radius);
     }
-    assert(io.state.x < -11 && fabs(io.state.vx) < 0.1);
+    assert(io.state.x < -ctx.arena_half_w + 1 && fabs(io.state.vx) < 0.1);
     puts("[PASS] test_straight_wall_approach: no lateral drift");
 }
 
@@ -797,7 +797,7 @@ static void test_drone_barriers(void) {
         io.wind_az = -2.5;
         io.cmd_az = sign*12;
         for (int k = 0; k < 1200; ++k) flight_tick(&ctx, &io);
-        assert(sign > 0 ? io.z > 6 : io.z < 0.7);
+        assert(sign > 0 ? io.z > SHIELD_ARENA_Z_MAX - 0.2 : io.z < 0.7);
         assert(fabs(io.vz) < 0.01);
         io = drone_frame(&ctx);
         io.cmd.ax = io.cmd.ay = io.cmd_az = sign*8;
@@ -805,7 +805,7 @@ static void test_drone_barriers(void) {
         io.wind_ay = sign*0.5;
         io.wind_az = -2.5;
         for (int k = 0; k < 1500; ++k) flight_tick(&ctx, &io);
-        assert(sign*io.state.x > 11 && sign*io.state.y > 7);
+        assert(sign*io.state.x > ctx.arena_half_w - 1 && sign*io.state.y > ctx.arena_half_h - 1);
     }
     puts("[PASS] drone floor, ceiling, corner, speed and thrust sphere under gusts");
 }
@@ -848,9 +848,9 @@ static void test_drone_drop(void) {
     shield_filter_io_t io = drone_frame(&ctx);
     io.n_drops = 1;
     shield_drop_t *d = &io.drops[0];
-    *d = (shield_drop_t){0,0,6.2,0,0,0,0.42};
+    *d = (shield_drop_t){0,0,SHIELD_DROP_HEIGHT,0,0,0,0.42};
     double closest = INFINITY;
-    for (int k = 0; k < 230; ++k) {
+    for (int k = 0; k < 300; ++k) {
         flight_tick(&ctx, &io);
         d->z += (d->vz - 0.5*SHIELD_GRAVITY_MPS2*0.005)*0.005;
         d->vz -= SHIELD_GRAVITY_MPS2*0.005;

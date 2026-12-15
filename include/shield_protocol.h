@@ -21,18 +21,19 @@
 #define SHIELD_DEVICE_PATH      "/dev/cbf_shield"
 #define SHIELD_MAX_OBSTACLES    8
 #define SHIELD_MAX_DROPS        2
-#define SHIELD_ARENA_HALF_X     12.0
-#define SHIELD_ARENA_HALF_Y     8.0
+#define SHIELD_ARENA_HALF_X     30.0
+#define SHIELD_ARENA_HALF_Y     20.0
+#define SHIELD_HANGAR_HEIGHT    14.0
 #define SHIELD_ARENA_Z_MIN      0.50  /* drone center, meters */
-#define SHIELD_ARENA_Z_MAX      6.20
+#define SHIELD_ARENA_Z_MAX      12.50
 #define SHIELD_PATROL_Z_MIN     1.0
-#define SHIELD_PATROL_Z_MAX     5.2
+#define SHIELD_PATROL_Z_MAX     11.5
 #define SHIELD_VEHICLE_ROVER    0u
 #define SHIELD_VEHICLE_DRONE    1u
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
-#define SHIELD_COLLAB_SPEED     6.0
-#define SHIELD_CAGED_SPEED      9.0
-#define SHIELD_DROP_HEIGHT      5.5
+#define SHIELD_COLLAB_SPEED     8.0
+#define SHIELD_CAGED_SPEED      12.0
+#define SHIELD_DROP_HEIGHT      9.0
 #define SHIELD_GRAVITY_MPS2     9.81
 #define SHIELD_WARRANT_MAGIC    0x514E5853u  /* "QNXS" */
 #define SHIELD_WARRANT_VERSION  1u
