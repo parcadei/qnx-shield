@@ -1198,6 +1198,7 @@
         .label { font-size: clamp(8px, 2.2vw, 10px); letter-spacing: 0; gap: 3px; }
       }
       body:not(.aerial) .flight, body:not(.aerial) .altimeter { display: none; }
+      body.aerial .ground { display: none; }
       .aerial #drive { white-space: nowrap; }
       .aerial #drive b { color: var(--muted); padding-inline: 2px; }
       .aerial #wreck section {
@@ -1367,9 +1368,8 @@
     <div id="caption" class="glass" hidden><small></small><span></span><button id="stop">Stop</button></div>
     <footer id="dock" class="glass">
       <div class="row" id="actions">
-        <div id="drive" title="Hold a key to steer">
-          <span>Arrows /</span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
-          <b class="flight">+</b><kbd class="flight" title="Rise">Q</kbd><kbd class="flight" title="Fall">E</kbd>
+        <div id="drive" title="Rover: WASD / Arrows drive · Drone: Arrows move/strafe, A/D turn, Q/E rise/fall">
+          <span class="ground">Arrows /</span><span class="flight">Arrows Move ·</span><kbd>W</kbd><kbd>S</kbd><b class="flight">·</b><kbd title="Turn left">A</kbd><kbd title="Turn right">D</kbd><span class="flight">Turn ·</span><kbd class="flight" title="Rise">Q</kbd><kbd class="flight" title="Fall">E</kbd><span class="flight">Alt</span>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -2588,7 +2588,9 @@ void main(){
   int type=int(M.w+.5);
   if(type==15){pixel=vec4(C,.53);return;}
   if(type==11){
-    // Derivative-filtered metre grid with a brighter perimeter at the flight limits.
+    // Derivative-filtered metre grid that fades in only near the flight ceiling/floor limits.
+    float proximity=1.-smoothstep(1.5,7.5,abs(flightHeight-P.y));
+    if(proximity<.005)discard;
     vec2 fw=max(fwidth(P.xz),vec2(.0001));
     vec2 line=1.-smoothstep(vec2(.0),fw*1.2+.009,abs(fract(P.xz+.5)-.5));
     line*=1.-smoothstep(vec2(.05),vec2(.22),fw);
@@ -2598,7 +2600,7 @@ void main(){
     float distanceFade=1.-.64*smoothstep(12.,28.,length(eye-P));
     float a=(.008+.115*max(line.x,line.y))*distanceFade+.28*border;
     float nearBody=smoothstep(.63,1.6,length(P.xz-roverPose.xy));
-    pixel=vec4(C*(1.+approach*.52),min(.68,a*(1.+approach*1.65))*mix(.14,1.,nearBody));return;
+    pixel=vec4(C*(1.+approach*.52),min(.68,a*(1.+approach*1.65))*mix(.14,1.,nearBody)*proximity);return;
   }
   if(type==12){
     // Phase-shifted counter-rotating blade exposures, resolved in rotor space.
@@ -5678,7 +5680,10 @@ void main(){
       }
       function updateDrive() {
         const keys = Array.from(held).map((k) => keyMap[k] || k.toUpperCase());
-        all('#drive kbd').forEach((k) => k.classList.toggle('on', keys.includes(k.textContent)));
+        const lit = sim.veh
+          ? Array.from(held, (k) => (k === 'arrowup' ? 'W' : k === 'arrowdown' ? 'S' : k.toUpperCase()))
+          : keys;
+        all('#drive kbd').forEach((k) => k.classList.toggle('on', lit.includes(k.textContent)));
         const turns = sim.veh ? Array.from(held, (k) => k.toUpperCase()) : keys;
         steering = Number(turns.includes('A')) - Number(turns.includes('D'));
         throttle = Number(keys.includes('W')) - Number(keys.includes('S'));
