@@ -1967,7 +1967,11 @@
       }
       const goals = { raw: 0, protected: 0 };
       const reached = new Set();
+      const collections = [];
+      let diamondBorn = -Infinity;
       function resetGoals() {
+        collections.length = 0;
+        diamondBorn = -Infinity;
         goals.raw = goals.protected = 0;
         reached.clear();
         paintHUD();
@@ -1976,13 +1980,24 @@
         if (!Array.isArray(sim.goal)) return;
         const [x, z] = sim.goal;
         const shifted = old.goal && (x !== old.goal[0] || z !== old.goal[1]);
+        const before = collections.length;
+        if (shifted) diamondBorn = performance.now() * .001;
         for (const [id, r] of [['raw', sim.unfiltered], ['protected', sim.shield]]) {
           // Each side can qualify once, even if it leaves before the shared waypoint advances.
           if (shifted) {
-            if (reached.has(id) || hypot(r.x - old.goal[0], r.y - old.goal[1]) <= 2.2) goals[id]++;
+            if (reached.has(id) || hypot(r.x - old.goal[0], r.y - old.goal[1]) <= 2.2) {
+              goals[id]++;
+              collections.push({ side: id === 'protected' ? 1 : 0, x: old.goal[0], z: old.goal[1],
+                y: (sim.veh ? 3 : .04) + 1.335 + .075 * sin(diamondBorn * 3), born: diamondBorn });
+            }
             reached.delete(id);
           }
           if (hypot(r.x - x, r.y - z) <= 2.2) reached.add(id);
+        }
+        if (collections.length > before) {
+          // One chord even when both vehicles qualify on the same packet.
+          [660, 825, 990, 1320].forEach((hz, i) =>
+            tone(hz, hz, .14 - i * .016, .22 + i * .055, 'sine', i * .055));
         }
         if (shifted) paintHUD();
       }
@@ -2578,7 +2593,8 @@ void main(){
       float scan=exp(-abs(n.y-sin(clockTime*1.55))*18.);
       float light=pow(max(0.,dot(n,normalize(vec3(-.32,.85,.4)))),14.);
       float edge=pow(max(0.,1.-abs(dot(n,v))),2.75);
-      float alpha=.026+.49*edge+.075*hex*(1.-smoothstep(.76,1.,abs(n.y)))+.04*scan+.017*flare;
+      float grid=hex*(1.-smoothstep(.76,1.,abs(n.y)));
+      float alpha=.012+.49*edge+(.032+.075*sqrt(edge))*grid+.024*scan+.017*flare;
       vec3 shell=C*(.41+edge*2.3+flare*.16+scan*.31)+vec3(.31*edge+light*.95);
       pixel=vec4(shell+C*contact*1.4,min(.85,alpha+.45*contact)*smoothstep(0.,.012,clearance));return;
     }
@@ -4550,12 +4566,32 @@ void main(){
           gl.bufferData(gl.ARRAY_BUFFER, sprites.subarray(0, spriteCount * 12), gl.STREAM_DRAW);
         }
       }
-      function waypoint(rig, t) {
+      function waypoint(rig, side, t) {
         if (!Array.isArray(sim.goal) || sim.goal.length < 2) return;
         const [x, z] = sim.goal, y = sim.veh ? 3 : .04;
         const pulse = .5 + .5 * sin(t * 3);
         const holo = (color, alpha) => mat(...color, .4, 0, alpha, 10);
         const ice = [.05, 2.4, 3.8], sun = [3.6, 1.68, .055];
+        for (let j = collections.length - 1; j >= 0; j--) {
+          const c = collections[j], age = max(0, t - c.born), u = age / .85;
+          if (u >= 1) {
+            collections.splice(j, 1);
+            continue;
+          }
+          if (side !== c.side) continue;
+          const radius = .22 + 2.25 * u * (2 - u), fade = 1 - u*u;
+          annulus(c.x, c.z, radius, .085 * fade, holo(sun, fade), c.y);
+          annulus(c.x, c.z, radius * .89, .044 * fade, holo(ice, fade), c.y + .04, 48, 4);
+          for (let i = 0; i < 24; i++) {
+            const angle = i * 2.39996, spread = age * (1.1 + .37 * (i % 5));
+            const px = c.x + spread * sin(angle), pz = c.z + spread * cos(angle);
+            const py = c.y + age * (3.5 + .47 * (i % 7) - 3.6 * age);
+            const size = fade * (.036 + .024 * sin(i * 7 + age * 31));
+            rod([px, py - size, pz], [px, py + size, pz], size * .48, holo(i % 2 ? sun : ice, fade));
+          }
+        }
+        const u = clamp((t - diamondBorn) / .36, 0, 1);
+        const pop = .08 + .92 * (1 + (u - 1)**2 * (2.45*u - 1));
         point(rig, [x, .52, z], amber, .75 + .4 * pulse, 2.3);
         local(x, 0, z, t * .8, 0, 0, () => {
           annulus(0, 0, 1.48, .11, holo(sun, .94), .04, 48, 4);
@@ -4567,16 +4603,16 @@ void main(){
           }
           cylinder(0, y + 1.38, 0, .32, 2.76, holo(ice, .028 + pulse * .018), 12, .12);
           const mid = y + 1.26 + pulse * .15;
-          const rim = circle(0, mid, 0, .55, 4);
-          const top = pos(0, mid + .64, 0), tip = pos(0, mid - .94, 0);
+          const rim = circle(0, mid, 0, .55 * pop, 4);
+          const top = pos(0, mid + .64 * pop, 0), tip = pos(0, mid - .94 * pop, 0);
           const edge = holo(sun, 1);
           for (let i = 0; i < 4; i++) {
             const a = rim[i], b = rim[(i+1)%4];
             face(a, b, top, null, holo(i % 2 ? sun : amber, .44));
             face(b, a, tip, null, holo(i % 2 ? cyan : amber, .48));
-            const p = [.55 * sin(i * PI/2), mid, .55 * cos(i * PI/2)];
-            rod(p, [0, mid + .64, 0], .038, edge);
-            rod(p, [0, mid - .94, 0], .038, edge);
+            const p = [.55 * pop * sin(i * PI/2), mid, .55 * pop * cos(i * PI/2)];
+            rod(p, [0, mid + .64 * pop, 0], .038 * pop, edge);
+            rod(p, [0, mid - .94 * pop, 0], .038 * pop, edge);
           }
         });
       }
@@ -4617,7 +4653,7 @@ void main(){
             if (z > r*.55) rod([x,.016,y],[x,z-r*.55,y],.009,mat(...col,.4,0,.39,10));
           });
         } else trajectory(rig, r, side, t);
-        waypoint(rig, t);
+        waypoint(rig, side, t);
         for (const ring of rings) {
           if (ring.side !== side && ring.side !== -1) continue;
           const f = ring.age / 0.74,
@@ -4976,6 +5012,7 @@ void main(){
         return state.value;
       }
       function cameraFor(rig, r, side, t, dt) {
+        dt = clamp(dt, 0, .05);
         const aspect = targets.main.w / canvas.height,
           overview = camera === 'ISO';
         const fov = max((overview ? 0.17 : 0.33) / aspect,
@@ -5009,27 +5046,15 @@ void main(){
           if (!sim.veh) center[1] -= .31 * clamp((3 - dist) / .9, 0, 1);
         } else {
           const desired = rig.yaw + PI + chaseOffset.yaw;
-          const tilt = (sim.veh ? 0.33 : 0.285) + chaseOffset.pitch;
-          dist = sim.veh ? 2.8 : 3.15;
-          center[1] = sim.veh ? rig.altitude + 0.14 : 0.72;
+          const tilt = (sim.veh ? 0.425 : 0.285) + chaseOffset.pitch;
+          dist = sim.veh ? 3.65 : 3.15;
+          center[1] = sim.veh ? rig.altitude + 0.32 : 0.72;
           if (rig.camera?.mode !== 'CHASE') {
-            rig.follow = { x: axis(r.x), z: axis(r.y), yaw: axis(desired), height: axis(center[1]), pitch: axis(tilt) };
+            rig.follow = { yaw: axis(desired), pitch: axis(tilt) };
           }
-          // Compensate the critical spring's steady-state lag (2/rate) so a
-          // fast lateral pass or dive doesn't leave the vehicle out of frame.
-          const follow = rig.follow, rate = 4.2, lead = 2 / rate;
-          yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rig.manual ? 16 : rate, dt);
-          pitch = spring(follow.pitch, tilt, rate, dt);
-          const vz = (side ? sim.s_hp : sim.u_hp) <= 0 ? 0 : r.vz;
-          const drift = [
-            spring(follow.x, r.x + r.vx * lead, rate, dt) - center[0],
-            sim.veh ? spring(follow.height, center[1] + vz * lead, rate, dt) - center[1] : 0,
-            spring(follow.z, r.y + r.vy * lead, rate, dt) - center[2],
-          ];
-          // Simulation seconds can run slower than display time. Softly
-          // bound prediction error to 14% of the boom, even on reversals.
-          const weight = 1 / hypot(1, hypot(...drift) / (0.14 * dist));
-          for (let i = 0; i < 3; i++) center[i] += drift[i] * weight;
+          const follow = rig.follow;
+          yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rig.manual ? 16 : 4.2, dt);
+          pitch = spring(follow.pitch, tilt, 4.2, dt);
         }
         if (!side && !overview) {
           center[0] += 0.033 * shake * sin(t * 107);
@@ -5042,7 +5067,7 @@ void main(){
           const bounded = 13.4 - .5 * (13.4 - clear + hypot(13.4 - clear, .16));
           pitch = Math.asin(clamp((bounded - center[1]) / dist, -0.98, 0.98));
         }
-        const forward = [-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch)],
+        let forward = [-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch)],
           right = unit(cross(forward, Y)),
           up = cross(right, forward);
         const eye = add(sub(center, scale(forward, dist)), scale(up, lift));
@@ -5053,10 +5078,33 @@ void main(){
             : clamp((wingWidths[side] + 22) / (innerWidth * 0.5) - 0.296, 0, 0.23);
         const shift = (side ? 1 : -1) * offset * dist * lens[0];
         for (let i = 0; i < 3; i++) eye[i] += right[i] * shift;
+        let target;
+        if (camera === 'CHASE') {
+          const velocity = (side ? sim.s_hp : sim.u_hp) <= 0 ? zero : [r.vx, sim.veh ? r.vz : 0, r.vy];
+          target = add(eye, scale(forward, dist));
+          if (sim.veh) target = add(target, scale(velocity, .075));
+          const last = rig.camera;
+          if (last?.mode === 'CHASE') {
+            // Cancel steady translation lag, softly bound error on reversals
+            // and when the simulator runs slower than the display clock.
+            const blend = 1 - exp(-dt * 6.5);
+            const smooth = (point, previous) => {
+              const error = add(scale(sub(previous, point), 1 - blend), scale(velocity, dt * (1 - blend)));
+              const weight = 1 / hypot(1, hypot(...error) / (.18 * dist));
+              for (let i = 0; i < 3; i++) point[i] += error[i] * weight;
+            };
+            smooth(eye, last.eye);
+            smooth(target, last.target);
+            eye[1] = clamp(eye[1], .65, 13.4);
+          }
+          forward = unit(sub(target, eye));
+          right = unit(cross(forward, Y));
+          up = cross(right, forward);
+        }
         const vp = viewMatrix(eye, right, up, forward, lens),
           reflection = new Float32Array(vp);
         for (let k = 4; k < 8; k++) reflection[k] *= -1;
-        return { eye, right, up, forward, lens, vp, reflection, yaw, mode: camera };
+        return { eye, target, right, up, forward, lens, vp, reflection, yaw, mode: camera };
       }
       function drawView(side, column, t, dt, pose) {
         const r = side ? pose.shield : pose.unfiltered,

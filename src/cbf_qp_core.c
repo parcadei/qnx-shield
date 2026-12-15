@@ -428,11 +428,12 @@ static void drop_escape_normal(const cbf_shield_ctx_t *ctx, const shield_filter_
 typedef struct { double x, y, z; } vec3_t;
 typedef struct { vec3_t n; double rhs; } plane3_t;
 #define FLIGHT_BODIES (SHIELD_MAX_OBSTACLES + SHIELD_MAX_DROPS)
+#define FLIGHT_ROWS (7 + FLIGHT_BODIES + SHIELD_MAX_DROPS)
 #define FLIGHT_STEPS 12 /* 0.60 s */
 typedef struct {
     vec3_t p, v, wind;
     double xmax, ymax, floor, ceiling, umax, vmax;
-    plane3_t rows[7 + FLIGHT_BODIES];
+    plane3_t rows[FLIGHT_ROWS];
     vec3_t path[FLIGHT_BODIES][FLIGHT_STEPS];
     double radius[FLIGHT_BODIES];
     int steps[FLIGHT_BODIES], bodies;
@@ -460,7 +461,7 @@ static inline vec3_t limit3(vec3_t v, double limit) {
 /* Dykstra with scalar corrections for unit normals and vector corrections
  * for the next-tick velocity ball and actuator ball. Reject residuals. */
 static int project_flight(const flight_t *f, int count, vec3_t desired, vec3_t *out) {
-    double correction[7 + FLIGHT_BODIES] = {0};
+    double correction[FLIGHT_ROWS] = {0};
     vec3_t speed_corr = {0}, ball_corr = {0}, u = desired;
     const double dt = 0.005;
     for (int sweep = 0; sweep < DYKSTRA_SWEEPS; ++sweep) {
@@ -631,6 +632,8 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
         vec3_t n = add_scaled((vec3_t){0}, f.v, -1/speed);
         f.rows[hard++] = (plane3_t){n, -6*(f.vmax-speed) - dot3(n, f.wind)};
     }
+    plane3_t drop_spheres[SHIELD_MAX_DROPS];
+    int spheres = 0;
     int count = hard;
     for (uint32_t i = 0; !bad && i < n_obs + n_drops; ++i) {
         int debris = i >= n_obs;
@@ -640,7 +643,8 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
             const shield_drop_t *d = &io->drops[i-n_obs];
             if (d->z <= 0) continue;
             p = (vec3_t){d->x, d->y, d->z};
-            v = (vec3_t){d->vx, d->vy, d->vz};
+            /* Plant sends signed z velocity; accept descent magnitudes too. */
+            v = (vec3_t){d->vx, d->vy, -fabs(d->vz)};
             r = d->radius;
         } else {
             const shield_obstacle_t *o = &io->obstacles[i];
@@ -661,15 +665,49 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
         /* h'' = n.(u + wind - a_body) + ||v_tangent||^2 / distance. */
         double curvature = fmax(0, dot3(rel, rel) - vn*vn) / fmax(dist, EPS_NORM);
         double rhs = obstacle_rhs(ctx, d, vn, curvature, braking) - dot3(n, f.wind);
-        if (debris) rhs -= SHIELD_GRAVITY_MPS2*n.z;
-        f.rows[count++] = (plane3_t){n, rhs};
+        if (!debris) {
+            f.rows[count++] = (plane3_t){n, rhs};
+            continue;
+        }
+        drop_spheres[spheres++] = (plane3_t){n, rhs - SHIELD_GRAVITY_MPS2*n.z};
+
+        /* Intersect the flight plane, retaining the moving column just past it. */
+        double dz = p.z - f.p.z;
+        if (dz < -0.8) continue;
+        double t_hit_z = (v.z + sqrt(v.z*v.z + 2*SHIELD_GRAVITY_MPS2*fmax(0, dz)))
+                         / SHIELD_GRAVITY_MPS2;
+        if (t_hit_z > 1.1) continue;
+        double radial = hypot(delta.x, delta.y);
+        vec3_t out = {0};
+        if (radial > EPS_NORM) {
+            out.x = delta.x / radial;
+            out.y = delta.y / radial;
+        } else {
+            drop_escape_normal(ctx, io, n_obs, &out.x, &out.y);
+        }
+        double clear = radial - r - ctx->safety_margin_m;
+        *min_h = fmin(*min_h, clear);
+        double vr = dot3(out, rel);
+        double vt = out.x*rel.y - out.y*rel.x;
+        double turn = radial > EPS_NORM ? vt*vt / radial : 0;
+        double radial_rhs = obstacle_rhs(ctx, clear, vr, turn, braking);
+        if (clear < 0) {
+            double t = fmax(t_hit_z, 0.08);
+            radial_rhs = fmax(radial_rhs, -2*(clear + vr*t)/(t*t));
+        }
+        f.rows[count++] = (plane3_t){out, fmin(0.9*f.umax, radial_rhs - dot3(out, f.wind))};
     }
+    /* Keep lateral escape if tracking the falling sphere would exceed thrust. */
+    int columns = count;
+    for (int i = 0; i < spheres; ++i) f.rows[count++] = drop_spheres[i];
 
     /* Opposed closing spheres can make radial braking infeasible. Retain
      * arena, speed and thrust limits and score against ALL physical bodies. */
     if (!project_flight(&f, count, desired, &safe)) {
         *fallback = 1;
-        if (count > hard + (int)n_obs &&
+        if (columns > hard + (int)n_obs && project_flight(&f, columns, desired, &safe)) {
+            count = columns;
+        } else if (count > hard + (int)n_obs &&
             project_flight(&f, hard + (int)n_obs, desired, &safe)) {
             count = hard + (int)n_obs;
         } else {
