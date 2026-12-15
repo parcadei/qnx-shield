@@ -23,6 +23,12 @@
 #define SHIELD_MAX_DROPS        2
 #define SHIELD_ARENA_HALF_X     12.0
 #define SHIELD_ARENA_HALF_Y     8.0
+#define SHIELD_ARENA_Z_MIN      0.50  /* drone center, meters */
+#define SHIELD_ARENA_Z_MAX      6.20
+#define SHIELD_PATROL_Z_MIN     1.0
+#define SHIELD_PATROL_Z_MAX     5.2
+#define SHIELD_VEHICLE_ROVER    0u
+#define SHIELD_VEHICLE_DRONE    1u
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
 #define SHIELD_COLLAB_SPEED     6.0
 #define SHIELD_CAGED_SPEED      9.0
@@ -99,6 +105,7 @@ typedef struct {
     uint32_t clamped;           /* 1 if CBF-QP or Directional-KE modified the command             */
     uint32_t watchdog_active;   /* 1 if Dead-Man Watchdog overrode stale/crashed AI               */
     uint32_t seq;
+    double safe_az;            /* zero for Rover */
 } shield_cmd_reply_t;
 
 /*
@@ -137,6 +144,14 @@ typedef struct {
     double friction_mu; /* Surface friction in (0, 1]; zero defaults to dry (1.0). */
     double wind_ax;     /* Crosswind acceleration X (m/s^2). */
     double wind_ay;     /* Crosswind acceleration Y (m/s^2). */
+    /* Append only: preserve the planar prefix and positional initializers.
+     * Both IPC peers must use the same payload size. Zero selects Rover. */
+    uint32_t vehicle_mode;
+    double z, vz, cmd_az;
+    double wind_az;     /* Upward positive, after nominal gravity trim. */
+    double arena_z_min, arena_z_max; /* zero selects SHIELD_ARENA_Z_* */
+    double obs_z[SHIELD_MAX_OBSTACLES];
+    double obs_vz[SHIELD_MAX_OBSTACLES];
 } shield_filter_io_t;
 
 /* Live status snapshot for dashboard / CLI diagnostics */

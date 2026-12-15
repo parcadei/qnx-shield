@@ -128,7 +128,7 @@ def _motion_command(key: str, value: object) -> str | None:
         fields = value
     else:
         return None
-    if len(fields) != (4 if key == "spawn" else 2):
+    if len(fields) not in {"drive": (2, 3), "spawn": (4,), "drop": (2,)}[key]:
         return None
     try:
         numbers = [float(v) for v in fields]
@@ -307,6 +307,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         sent: list[str] = []
+        if data.get("vehicle") in (0, 1, "0", "1") and not isinstance(data["vehicle"], bool):
+            msg = f"vehicle={int(data['vehicle'])}"
+            _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))
+            sent.append(msg)
         if data.get("cond") in (0, 1, 2, "0", "1", "2") and not isinstance(data["cond"], bool):
             msg = f"cond={int(data['cond'])}"
             _ctrl_sock.sendto(msg.encode("utf-8"), (UDP_CTRL_HOST, UDP_CTRL_PORT))

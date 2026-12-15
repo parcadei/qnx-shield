@@ -730,6 +730,137 @@ static void test_straight_wall_approach(void) {
     puts("[PASS] test_straight_wall_approach: no lateral drift");
 }
 
+static shield_filter_io_t drone_frame(cbf_shield_ctx_t *ctx) {
+    cbf_shield_init(ctx, 1, 2);
+    ctx->max_speed_mps = SHIELD_COLLAB_SPEED;
+    ctx->max_accel_mps2 = 12;
+    shield_filter_io_t io = {0};
+    io.vehicle_mode = SHIELD_VEHICLE_DRONE;
+    io.z = 3.35;
+    io.arena_z_min = SHIELD_ARENA_Z_MIN;
+    io.arena_z_max = SHIELD_ARENA_Z_MAX;
+    return io;
+}
+
+static shield_cmd_reply_t flight_tick(cbf_shield_ctx_t *ctx, shield_filter_io_t *io) {
+    shield_cmd_reply_t rep;
+    const double dt = 0.005;
+    io->cmd.timestamp_ns += 5000000;
+    cbf_shield_filter(ctx, io, io->cmd.timestamp_ns, &rep);
+    assert(hypot(hypot(rep.ax_safe, rep.ay_safe), rep.safe_az) <= ctx->max_accel_mps2 + 1e-8);
+    io->state.vx += (rep.ax_safe + io->wind_ax)*dt;
+    io->state.vy += (rep.ay_safe + io->wind_ay)*dt;
+    io->vz += (rep.safe_az + io->wind_az)*dt;
+    io->state.x += io->state.vx*dt;
+    io->state.y += io->state.vy*dt;
+    io->z += io->vz*dt;
+    assert(io->z >= SHIELD_ARENA_Z_MIN && io->z <= SHIELD_ARENA_Z_MAX);
+    assert(fabs(io->state.x) <= ctx->arena_half_w - ctx->robot_radius);
+    assert(fabs(io->state.y) <= ctx->arena_half_h - ctx->robot_radius);
+    assert(hypot(hypot(io->state.vx, io->state.vy), io->vz) <= ctx->max_speed_mps + 1e-5);
+    assert(ctx->stats.total_violations == 0);
+    return rep;
+}
+
+static void test_drone_pincer(void) {
+    for (int sign = -1; sign <= 1; sign += 2) {
+        cbf_shield_ctx_t ctx;
+        shield_filter_io_t io = drone_frame(&ctx);
+        io.n_obstacles = 2;
+        for (int j = 0; j < 2; ++j) {
+            int side = j ? -1 : 1;
+            io.obstacles[j] = (shield_obstacle_t){0, side*1.8, 0, -side*2.8, 0.35};
+            io.obs_z[j] = io.z - sign*0.12;
+            io.obs_vz[j] = sign*0.1;
+        }
+        double escape = 0;
+        for (int k = 0; k < 270; ++k) {
+            flight_tick(&ctx, &io);
+            for (int j = 0; j < 2; ++j) {
+                shield_obstacle_t *b = &io.obstacles[j];
+                b->y += b->vy*0.005;
+                io.obs_z[j] += io.obs_vz[j]*0.005;
+                double dist = hypot(hypot(io.state.x, io.state.y - b->y), io.z - io.obs_z[j]);
+                assert(dist > b->radius + ctx.robot_radius);
+            }
+            if (k == 128) escape = sign*(io.z - io.obs_z[0]);
+        }
+        assert(escape > 0.65);
+        printf("[PASS] drone pincer %s: vertical separation %.3f m\n", sign > 0 ? "climb" : "dive", escape);
+    }
+}
+
+static void test_drone_barriers(void) {
+    cbf_shield_ctx_t ctx;
+    for (int sign = -1; sign <= 1; sign += 2) {
+        shield_filter_io_t io = drone_frame(&ctx);
+        io.wind_az = -2.5;
+        io.cmd_az = sign*12;
+        for (int k = 0; k < 1200; ++k) flight_tick(&ctx, &io);
+        assert(sign > 0 ? io.z > 6 : io.z < 0.7);
+        assert(fabs(io.vz) < 0.01);
+        io = drone_frame(&ctx);
+        io.cmd.ax = io.cmd.ay = io.cmd_az = sign*8;
+        io.wind_ax = sign*1.8;
+        io.wind_ay = sign*0.5;
+        io.wind_az = -2.5;
+        for (int k = 0; k < 1500; ++k) flight_tick(&ctx, &io);
+        assert(sign*io.state.x > 11 && sign*io.state.y > 7);
+    }
+    puts("[PASS] drone floor, ceiling, corner, speed and thrust sphere under gusts");
+}
+
+static void test_drone_hover(void) {
+    cbf_shield_ctx_t ctx;
+    shield_filter_io_t io = drone_frame(&ctx);
+    io.wind_az = -2.5;
+    for (int k = 0; k < 400; ++k) {
+        shield_cmd_reply_t rep = flight_tick(&ctx, &io);
+        assert(fabs(rep.safe_az - 2.5) < 1e-9 && fabs(io.z - 3.35) < 1e-9);
+    }
+    io.wind_ax = -1.2;
+    io.state.vx = 2.2;
+    io.state.vy = -1.2;
+    io.vz = 1.4;
+    io.cmd.ax = io.cmd.ay = io.cmd_az = 8;
+    io.cmd.fault_flags = FAULT_WATCHDOG_TIMEOUT;
+    double locked = 0;
+    for (int k = 0; k < 600; ++k) {
+        shield_cmd_reply_t rep = flight_tick(&ctx, &io);
+        assert(rep.watchdog_active && rep.clamped);
+        if (k == 400) locked = io.z;
+    }
+    assert(fabs(io.z - locked) < 1e-5 && io.z > 3.35 && io.z < 3.8);
+    assert(hypot(hypot(io.state.vx, io.state.vy), io.vz) < 1e-6);
+    io.cmd.fault_flags = 0;
+    shield_cmd_reply_t rep;
+    cbf_shield_filter(&ctx, &io, io.cmd.timestamp_ns + ctx.watchdog_ns + 1, &rep);
+    assert(rep.watchdog_active && fabs(rep.safe_az - 2.5) < 1e-5);
+    io.obs_vz[0] = NAN;
+    io.n_obstacles = 1;
+    rep = flight_tick(&ctx, &io);
+    assert(rep.watchdog_active && isfinite(rep.safe_az));
+    puts("[PASS] drone downdraft trim, stale command, 3D hover lock and bad sensor");
+}
+
+static void test_drone_drop(void) {
+    cbf_shield_ctx_t ctx;
+    shield_filter_io_t io = drone_frame(&ctx);
+    io.n_drops = 1;
+    shield_drop_t *d = &io.drops[0];
+    *d = (shield_drop_t){0,0,6.2,0,0,0,0.42};
+    double closest = INFINITY;
+    for (int k = 0; k < 230; ++k) {
+        flight_tick(&ctx, &io);
+        d->z += (d->vz - 0.5*SHIELD_GRAVITY_MPS2*0.005)*0.005;
+        d->vz -= SHIELD_GRAVITY_MPS2*0.005;
+        double dist = hypot(hypot(io.state.x, io.state.y), io.z - d->z);
+        closest = fmin(closest, dist - d->radius - ctx.robot_radius);
+    }
+    assert(d->z < 0 && closest > 0);
+    printf("[PASS] drone falling debris: closest clearance %.3f m\n", closest);
+}
+
 int main(void) {
     uint64_t t0 = now_mono_ns();
     test_warrants();
@@ -742,6 +873,10 @@ int main(void) {
     test_3d_overhead_drop_evasion();
     test_stadium();
     test_straight_wall_approach();
+    test_drone_pincer();
+    test_drone_barriers();
+    test_drone_hover();
+    test_drone_drop();
     double ms = (double)(now_mono_ns() - t0) / 1e6;
     printf("=== ALL QNX-SHIELD C99 CORE TESTS PASSED in %.1f ms ===\n", ms);
     return 0;

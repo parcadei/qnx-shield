@@ -424,6 +424,263 @@ static void drop_escape_normal(const cbf_shield_ctx_t *ctx, const shield_filter_
     }
 }
 
+/* Drone commands are accelerations relative to gravity-compensated hover. */
+typedef struct { double x, y, z; } vec3_t;
+typedef struct { vec3_t n; double rhs; } plane3_t;
+#define FLIGHT_BODIES (SHIELD_MAX_OBSTACLES + SHIELD_MAX_DROPS)
+#define FLIGHT_STEPS 12 /* 0.60 s */
+typedef struct {
+    vec3_t p, v, wind;
+    double xmax, ymax, floor, ceiling, umax, vmax;
+    plane3_t rows[7 + FLIGHT_BODIES];
+    vec3_t path[FLIGHT_BODIES][FLIGHT_STEPS];
+    double radius[FLIGHT_BODIES];
+    int steps[FLIGHT_BODIES], bodies;
+} flight_t;
+
+static inline vec3_t add_scaled(vec3_t a, vec3_t b, double s) {
+    return (vec3_t){a.x + s*b.x, a.y + s*b.y, a.z + s*b.z};
+}
+
+static inline double dot3(vec3_t a, vec3_t b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+static inline double length3(vec3_t v) {
+    return sqrt(dot3(v, v));
+}
+
+static inline vec3_t limit3(vec3_t v, double limit) {
+    double len = length3(v);
+    if (len <= limit) return v;
+    if (!isfinite(len)) return (vec3_t){0};
+    return add_scaled((vec3_t){0}, v, limit / len);
+}
+
+/* Dykstra with scalar corrections for unit normals and vector corrections
+ * for the next-tick velocity ball and actuator ball. Reject residuals. */
+static int project_flight(const flight_t *f, int count, vec3_t desired, vec3_t *out) {
+    double correction[7 + FLIGHT_BODIES] = {0};
+    vec3_t speed_corr = {0}, ball_corr = {0}, u = desired;
+    const double dt = 0.005;
+    for (int sweep = 0; sweep < DYKSTRA_SWEEPS; ++sweep) {
+        vec3_t prev = u;
+        for (int j = 0; j < count; ++j) {
+            const plane3_t *row = &f->rows[j];
+            double d = row->rhs - dot3(row->n, u);
+            if (d <= 0 && correction[j] == 0) continue;
+            double delta = fmax(d, -correction[j]);
+            u = add_scaled(u, row->n, delta);
+            correction[j] += delta;
+        }
+        vec3_t trial = add_scaled(u, speed_corr, 1);
+        vec3_t next = add_scaled(f->v, add_scaled(trial, f->wind, 1), dt);
+        speed_corr = add_scaled(next, limit3(next, f->vmax), -1);
+        speed_corr = add_scaled((vec3_t){0}, speed_corr, 1/dt);
+        trial = add_scaled(add_scaled(trial, speed_corr, -1), ball_corr, 1);
+        u = limit3(trial, f->umax);
+        ball_corr = add_scaled(trial, u, -1);
+        if (length3(add_scaled(prev, u, -1)) < 1e-9) break;
+    }
+    if (!isfinite(length3(u)) ||
+        length3(add_scaled(f->v, add_scaled(u, f->wind, 1), dt)) > f->vmax + 1e-6)
+        return 0;
+    for (int j = 0; j < count; ++j)
+        if (f->rows[j].rhs - dot3(f->rows[j].n, u) > 1e-4) return 0;
+    *out = u;
+    return 1;
+}
+
+static double reflected(double x, double lo, double hi) {
+    return x > hi ? 2*hi - x : x < lo ? 2*lo - x : x;
+}
+
+/* Predict once per solve. Patrols reflect at the simulator's turn planes;
+ * debris follows a parabola until shattering. */
+static void predict_body(flight_t *f, vec3_t p, vec3_t v, double radius, int debris) {
+    int i = f->bodies++;
+    f->radius[i] = radius;
+    f->steps[i] = FLIGHT_STEPS;
+    double lx = SHIELD_ARENA_HALF_X - SHIELD_PATROL_INSET;
+    double ly = SHIELD_ARENA_HALF_Y - SHIELD_PATROL_INSET;
+    for (int k = 0; k < FLIGHT_STEPS; ++k) {
+        double t = (k + 1) * LOOKAHEAD_DT;
+        vec3_t q = add_scaled(p, v, t);
+        if (debris) {
+            q.z -= 0.5 * SHIELD_GRAVITY_MPS2 * t*t;
+            if (q.z <= 0) {
+                f->steps[i] = k;
+                break;
+            }
+        } else {
+            if (fabs(p.x) <= lx) q.x = reflected(q.x, -lx, lx);
+            if (fabs(p.y) <= ly) q.y = reflected(q.y, -ly, ly);
+            if (p.z >= SHIELD_PATROL_Z_MIN && p.z <= SHIELD_PATROL_Z_MAX)
+                q.z = reflected(q.z, SHIELD_PATROL_Z_MIN, SHIELD_PATROL_Z_MAX);
+        }
+        f->path[i][k] = q;
+    }
+}
+
+static double flight_clearance(const flight_t *f, vec3_t u, double *nearest) {
+    vec3_t p = f->p, v = f->v;
+    double wall = INFINITY, body = INFINITY;
+    for (int k = 0; k < FLIGHT_STEPS; ++k) {
+        /* Apply for 0.30 s then coast with gust compensation. */
+        if (k < FLIGHT_STEPS/2)
+            v = limit3(add_scaled(v, add_scaled(u, f->wind, 1), LOOKAHEAD_DT), f->vmax);
+        p = add_scaled(p, v, LOOKAHEAD_DT);
+        wall = fmin(wall, fmin(f->xmax - fabs(p.x), f->ymax - fabs(p.y)));
+        wall = fmin(wall, fmin(p.z - f->floor, f->ceiling - p.z));
+        for (int i = 0; i < f->bodies; ++i) {
+            if (k >= f->steps[i]) continue;
+            double d = length3(add_scaled(p, f->path[i][k], -1)) - f->radius[i];
+            body = fmin(body, d);
+        }
+    }
+    *nearest = body;
+    return fmin(wall, body);
+}
+
+static vec3_t flight_escape(const flight_t *f, int count, vec3_t base,
+                            vec3_t desired, double margin) {
+    double nearest;
+    double clearance = flight_clearance(f, base, &nearest);
+    if (nearest >= margin + 0.20) return base;
+    /* Vertical escapes first for an otherwise symmetric horizontal pincer. */
+    const vec3_t directions[] = {
+        {0,0,1}, {0,0,-1}, {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0},
+        {1,1,0}, {1,-1,0}, {-1,1,0}, {-1,-1,0},
+        {1,0,1}, {-1,0,1}, {0,1,1}, {0,-1,1},
+        {1,0,-1}, {-1,0,-1}, {0,1,-1}, {0,-1,-1}
+    };
+    vec3_t best = base;
+    double best_score = clearance - 0.001*length3(add_scaled(base, desired, -1));
+    for (size_t i = 0; i < sizeof(directions)/sizeof(directions[0]); ++i) {
+        vec3_t candidate, dir = directions[i];
+        vec3_t target = add_scaled((vec3_t){0}, dir, f->umax / length3(dir));
+        if (!project_flight(f, count, target, &candidate)) continue;
+        double gap = flight_clearance(f, candidate, &nearest);
+        double score = gap - 0.001*length3(add_scaled(candidate, desired, -1));
+        if (gap > clearance + 0.01 && score > best_score) {
+            best_score = score;
+            best = candidate;
+        }
+    }
+    return best;
+}
+
+static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t *io,
+                           uint32_t n_obs, uint32_t n_drops, int bad, int watchdog,
+                           double *min_h, double *physical, int *fallback) {
+    flight_t f;
+    f.p = (vec3_t){io->state.x, io->state.y, io->z};
+    f.v = (vec3_t){io->state.vx, io->state.vy, io->vz};
+    f.wind = (vec3_t){io->wind_ax, io->wind_ay, io->wind_az};
+    if (!isfinite(length3(f.wind))) f.wind = (vec3_t){0};
+    f.umax = ctx->max_accel_mps2;
+    f.vmax = ctx->max_speed_mps;
+    f.xmax = ctx->arena_half_w - ctx->robot_radius;
+    f.ymax = ctx->arena_half_h - ctx->robot_radius;
+    f.floor = fmax(SHIELD_ARENA_Z_MIN, io->arena_z_min);
+    f.ceiling = io->arena_z_max > 0 ? fmin(SHIELD_ARENA_Z_MAX, io->arena_z_max)
+                                    : SHIELD_ARENA_Z_MAX;
+    if (f.floor >= f.ceiling) {
+        f.floor = SHIELD_ARENA_Z_MIN;
+        f.ceiling = SHIELD_ARENA_Z_MAX;
+    }
+    f.bodies = 0;
+    vec3_t raw = {io->cmd.ax, io->cmd.ay, io->cmd_az};
+    vec3_t brake = add_scaled((vec3_t){0}, f.v, -7);
+    if (watchdog || !isfinite(length3(raw))) raw = brake;
+    vec3_t desired = add_scaled(raw, f.wind, -1);
+    vec3_t safe = limit3(add_scaled(brake, f.wind, -1), f.umax);
+    if (ctx->mode == SHIELD_MODE_ESTOP) return safe;
+    *physical = *min_h = INFINITY;
+
+    /* h = signed center distance. Reserve thrust for simultaneous axis
+     * demands and gusts; wind also shifts every row and the target. */
+    const double braking = fmax(0.1, 0.75*f.umax - length3(f.wind));
+    const vec3_t normals[6] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,1},{0,0,-1}};
+    const double gaps[6] = {f.xmax-f.p.x, f.xmax+f.p.x, f.ymax-f.p.y,
+                            f.ymax+f.p.y, f.p.z-f.floor, f.ceiling-f.p.z};
+    for (int i = 0; i < 6; ++i) {
+        vec3_t n = normals[i];
+        double d = gaps[i] - (i < 4 ? ctx->safety_margin_m : 0.05);
+        *physical = fmin(*physical, gaps[i]);
+        *min_h = fmin(*min_h, d);
+        double rhs = obstacle_rhs(ctx, d, dot3(n, f.v), 0, braking);
+        f.rows[i] = (plane3_t){n, rhs - dot3(n, f.wind)};
+    }
+    int hard = 6;
+    double speed = length3(f.v);
+    if (speed > EPS_NORM) {
+        vec3_t n = add_scaled((vec3_t){0}, f.v, -1/speed);
+        f.rows[hard++] = (plane3_t){n, -6*(f.vmax-speed) - dot3(n, f.wind)};
+    }
+    int count = hard;
+    for (uint32_t i = 0; !bad && i < n_obs + n_drops; ++i) {
+        int debris = i >= n_obs;
+        vec3_t p, v;
+        double r;
+        if (debris) {
+            const shield_drop_t *d = &io->drops[i-n_obs];
+            if (d->z <= 0) continue;
+            p = (vec3_t){d->x, d->y, d->z};
+            v = (vec3_t){d->vx, d->vy, d->vz};
+            r = d->radius;
+        } else {
+            const shield_obstacle_t *o = &io->obstacles[i];
+            p = (vec3_t){o->x, o->y, io->obs_z[i]};
+            v = (vec3_t){o->vx, o->vy, io->obs_vz[i]};
+            r = o->radius;
+        }
+        r += ctx->robot_radius;
+        predict_body(&f, p, v, r, debris);
+        vec3_t delta = add_scaled(f.p, p, -1), rel = add_scaled(f.v, v, -1);
+        double dist = length3(delta), gap = dist - r;
+        double d = gap - ctx->safety_margin_m;
+        *physical = fmin(*physical, gap);
+        *min_h = fmin(*min_h, d);
+        vec3_t n = dist > EPS_NORM ? add_scaled((vec3_t){0}, delta, 1/dist)
+                                    : (vec3_t){1,0,0};
+        double vn = dot3(n, rel);
+        /* h'' = n.(u + wind - a_body) + ||v_tangent||^2 / distance. */
+        double curvature = fmax(0, dot3(rel, rel) - vn*vn) / fmax(dist, EPS_NORM);
+        double rhs = obstacle_rhs(ctx, d, vn, curvature, braking) - dot3(n, f.wind);
+        if (debris) rhs -= SHIELD_GRAVITY_MPS2*n.z;
+        f.rows[count++] = (plane3_t){n, rhs};
+    }
+
+    /* Opposed closing spheres can make radial braking infeasible. Retain
+     * arena, speed and thrust limits and score against ALL physical bodies. */
+    if (!project_flight(&f, count, desired, &safe)) {
+        *fallback = 1;
+        if (count > hard + (int)n_obs &&
+            project_flight(&f, hard + (int)n_obs, desired, &safe)) {
+            count = hard + (int)n_obs;
+        } else {
+            count = hard;
+            if (!project_flight(&f, hard, safe, &safe)) return safe;
+        }
+    }
+    if (!f.bodies) return safe;
+    return flight_escape(&f, count, safe, desired, ctx->safety_margin_m);
+}
+
+static void record_solve(cbf_shield_ctx_t *ctx, const shield_cmd_reply_t *reply,
+                         double min_phys_clear) {
+    const uint64_t solve_ns = reply->solve_time_ns;
+    /* Update rolling stats (total_violations counts actual physical collisions) */
+    ctx->stats.total_cycles++;
+    if (reply->clamped) ctx->stats.total_clamps++;
+    if (min_phys_clear < 0.0) ctx->stats.total_violations++;
+    if (solve_ns > ctx->stats.solve_max_ns) ctx->stats.solve_max_ns = solve_ns;
+    ctx->lat_ring[ctx->lat_idx] = solve_ns;
+    ctx->lat_idx = (ctx->lat_idx + 1u) % SHIELD_HIST_BUCKETS;
+    if (ctx->lat_count < SHIELD_HIST_BUCKETS) ctx->lat_count++;
+}
+
 void cbf_shield_filter(
     cbf_shield_ctx_t *ctx,
     const shield_filter_io_t *io,
@@ -459,12 +716,7 @@ void cbf_shield_filter(
         reply->clamped           = 1u;
         reply->watchdog_active   = 1u;
         ctx->stats.watchdog_trips++;
-        ctx->stats.total_cycles++;
-        ctx->stats.total_clamps++;
-        if (solve_ns > ctx->stats.solve_max_ns) ctx->stats.solve_max_ns = solve_ns;
-        ctx->lat_ring[ctx->lat_idx] = solve_ns;
-        ctx->lat_idx = (ctx->lat_idx + 1u) % SHIELD_HIST_BUCKETS;
-        if (ctx->lat_count < SHIELD_HIST_BUCKETS) ctx->lat_count++;
+        record_solve(ctx, reply, 0);
         return;
     }
 
@@ -496,9 +748,15 @@ void cbf_shield_filter(
         !isfinite(io->wind_ax) || !isfinite(io->wind_ay)) {
         bad_obstacle = 1;
     }
+    const int drone = io->vehicle_mode == SHIELD_VEHICLE_DRONE;
+    /* Malformed commands must not turn off otherwise valid obstacle rows. */
+    const int bad_flight = drone && (!isfinite(io->z) || !isfinite(io->vz) ||
+        !isfinite(io->cmd_az) || !isfinite(io->cmd.ax) || !isfinite(io->cmd.ay) ||
+        !isfinite(io->wind_az) || !isfinite(io->arena_z_min) || !isfinite(io->arena_z_max));
     int has_moving_obs = 0;
     for (uint32_t i = 0; i < n_obs; ++i) {
         const shield_obstacle_t *ob = &io->obstacles[i];
+        if (drone && (!isfinite(io->obs_z[i]) || !isfinite(io->obs_vz[i]))) bad_obstacle = 1;
         if (!isfinite(ob->x) || !isfinite(ob->y) || !isfinite(ob->vx) ||
             !isfinite(ob->vy) || !isfinite(ob->radius) || ob->radius < 0.0) {
             bad_obstacle = 1;
@@ -520,7 +778,7 @@ void cbf_shield_filter(
             bad_obstacle = 1;
             break;
         }
-        if (d->z <= 0.0) continue;
+        if (drone || d->z <= 0.0) continue;
         double disc = d->vz * d->vz + 2.0 * SHIELD_GRAVITY_MPS2 * d->z;
         double t_drop = (d->vz + sqrt(fmax(0.0, disc))) / SHIELD_GRAVITY_MPS2;
         if (t_drop < 0.0) continue;
@@ -534,9 +792,30 @@ void cbf_shield_filter(
         if (t_drop > DROP_STEPS * LOOKAHEAD_DT && hypot(px - x_land, py - y_land) >= DROP_CENTER_M) continue;
         impacts[n_active_drops++] = (impact_t){x_land, y_land, d->radius, t_drop, d->z};
     }
-    if (bad_obstacle && !watchdog_tripped) {
+    if ((bad_obstacle || bad_flight) && !watchdog_tripped) {
         watchdog_tripped = 1;
         ctx->stats.watchdog_trips++;
+    }
+
+    if (drone) {
+        int fallback = 0;
+        double physical = 0;
+        vec3_t safe = {0};
+        if (isfinite(io->z) && isfinite(io->vz))
+            safe = solve_flight(ctx, io, n_obs, n_drops, bad_obstacle, watchdog_tripped,
+                                &reply->min_barrier_h, &physical, &fallback);
+        reply->ax_safe = safe.x;
+        reply->ay_safe = safe.y;
+        reply->safe_az = safe.z;
+        vec3_t raw = {io->cmd.ax, io->cmd.ay, io->cmd_az};
+        double diff = length3(add_scaled(safe, raw, -1));
+        reply->intervention_norm = isfinite(diff) ? diff : length3(safe);
+        reply->watchdog_active = watchdog_tripped;
+        reply->clamped = watchdog_tripped || fallback || diff > 1e-3;
+        reply->reply_time_ns = monotonic_ns();
+        reply->solve_time_ns = reply->reply_time_ns - t_start;
+        record_solve(ctx, reply, physical);
+        return;
     }
 
     const double a_brake = 0.85 * ctx->max_accel_mps2;
@@ -981,14 +1260,7 @@ void cbf_shield_filter(
     reply->reply_time_ns     = t_end;
     reply->clamped           = (diff_norm > 1e-3 || watchdog_tripped || infeasible_brake) ? 1u : 0u;
 
-    /* Update rolling stats (total_violations counts actual physical collisions) */
-    ctx->stats.total_cycles++;
-    if (reply->clamped) ctx->stats.total_clamps++;
-    if (min_phys_clear < 0.0) ctx->stats.total_violations++;
-    if (solve_ns > ctx->stats.solve_max_ns) ctx->stats.solve_max_ns = solve_ns;
-    ctx->lat_ring[ctx->lat_idx] = solve_ns;
-    ctx->lat_idx = (ctx->lat_idx + 1u) % SHIELD_HIST_BUCKETS;
-    if (ctx->lat_count < SHIELD_HIST_BUCKETS) ctx->lat_count++;
+    record_solve(ctx, reply, min_phys_clear);
 }
 
 static void insertion_sort_u64(uint64_t *a, uint32_t n) {
