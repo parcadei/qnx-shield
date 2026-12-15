@@ -1138,6 +1138,126 @@
           padding-inline: min(0.6vw, 8px);
         }
       }
+      #vehicles, #vehicles button { border-radius: 24px; }
+      #vehicles button[aria-pressed="true"] {
+        background: #45fabc24;
+        border-color: #79ffca60;
+      }
+      @media (min-width: 761px) and (max-width: 1430px) {
+        #selectors button { padding-inline: clamp(4px, 0.65vw, 10px); }
+        header button { padding-inline: 7px; }
+      }
+      @media (min-width: 761px) and (max-width: 1120px) {
+        .brand { display: grid; grid-template-columns: auto auto; gap: 2px 6px; }
+        .brand svg { grid-row: span 2; }
+        header kbd { display: none; }
+        #selectors button, header button { font-size: 10px; padding-inline: 4px; }
+      }
+      @media (max-width: 880px) {
+        header { padding-inline: 6px; gap: 3px; }
+        #selectors { gap: 3px; }
+        #selectors button { padding-inline: 3px; font-size: 9px; letter-spacing: 0; }
+        #selectors .group { gap: 0; }
+        #vehicles { flex: none; }
+      }
+      @media (max-width: 435px) {
+        #selectors { overflow-x: auto; scrollbar-width: none; }
+        #selectors button { font-size: 8px; padding-inline: 2px; }
+      }
+      body:not(.aerial) .flight, body:not(.aerial) .altimeter,
+      .aerial #drive span { display: none; }
+      .aerial #drive { white-space: nowrap; }
+      .aerial #drive b { color: var(--muted); padding-inline: 2px; }
+      .aerial #wreck section {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        width: fit-content;
+        max-width: 96%;
+        padding: 7px 10px;
+        background: #360f19e6;
+        border-radius: 10px;
+      }
+      .aerial #wreck strong { font-size: clamp(10px, 1vw, 14px); }
+      .aerial #wreckStats { display: none; }
+      .aerial #respawn { font-size: 11px; height: 26px; padding: 0 8px; }
+      .aerial .label { border-radius: 9px; }
+      .aerial #divider { background: #c0ebff88; box-shadow: 0 0 9px #80deff80; }
+      .aerial #dock { padding: 8px 10px; }
+      .aerial #actions { padding-bottom: 6px; margin-bottom: 6px; }
+      .aerial #actions button, .aerial #drive { height: 33px; }
+      .aerial #missions, .aerial #actions { overflow-x: auto; scrollbar-width: none; }
+      .aerial #weather button { padding-inline: 8px; font-size: 10px; }
+      .altimeter {
+        position: fixed;
+        top: 36%;
+        height: 29%;
+        left: var(--gap);
+        width: 12px;
+        border-left: 1px solid #bdeeffad;
+        background: repeating-linear-gradient(#c5efffb3 0 1px, transparent 1px 5%);
+        pointer-events: none;
+        font: 650 10px/1.2 var(--mono);
+        color: #c4eeff;
+        text-shadow: 0 1px 3px #041523, 0 0 6px #041523;
+        white-space: nowrap;
+      }
+      .altimeter::before, .altimeter::after, .altimeter b { position: absolute; left: -1px; }
+      .altimeter::before { content: 'CEILING 6.2m'; bottom: calc(100% + 15px); }
+      .altimeter::after { content: 'FLOOR 0.5m'; top: calc(100% + 15px); }
+      .altimeter b {
+        top: 50%;
+        transform: translateY(-50%);
+        background: #0a1722eb;
+        color: #e3f7ff;
+        padding: 4px 7px;
+        border: 1px solid #92d9ff9e;
+        border-radius: 4px;
+        font-size: 12px;
+      }
+      #shieldAlt { left: auto; right: var(--gap); border: none; border-right: 1px solid #bdeeffad; }
+      #shieldAlt::before, #shieldAlt::after, #shieldAlt b { left: auto; right: -1px; }
+      #shieldAlt b { color: var(--mint); border-color: #64fbcaa6; }
+      #raw[hidden] ~ #rawAlt, #protected[hidden] ~ #shieldAlt { display: none; }
+      @media (min-width: 1180px) and (min-height: 700px) {
+        .aerial header { padding-block: 7px; }
+        .aerial .wing {
+          top: calc(var(--gap) + 71px);
+          width: clamp(222px, 16vw, 260px);
+          max-height: 26vh;
+          padding: 10px 12px;
+          background: linear-gradient(135deg,#1b2934e6,#0c141ed9);
+        }
+        .aerial h2 { margin-bottom: 5px; font-size: 11px; }
+        .aerial #chart { height: 28px; margin: 4px 0; }
+        .aerial #ham { padding: 5px 0; margin: 6px 0; }
+        .aerial #feed { font-size: 10px; height: 30px; line-height: 15px; margin-top: 3px; }
+        .aerial .summary { margin: 4px 0 6px; }
+        .aerial .summary li { padding: 1px 0; font-size: 10px; gap: 4px; }
+        .aerial #inspect { height: 25px; font-size: 11px; }
+        .aerial .badge { top: calc(var(--gap) + 71px); }
+        .aerial .label { font-size: 11px; padding: 8px 11px; gap: 7px; }
+        .aerial:not(.single):has(#kernel:not([hidden])) #raw { left: 32%; }
+        .aerial:not(.single):has(#proofs:not([hidden])) #protected { left: 68%; }
+        .aerial #kernel:not([hidden]) ~ #rawAlt,
+        .aerial #proofs:not([hidden]) ~ #shieldAlt { top: 44%; height: 22%; }
+      }
+      @media (max-width: 1179px), (max-height: 699px) {
+        #kernel:not([hidden]) ~ #rawAlt, #proofs:not([hidden]) ~ #shieldAlt { display: none; }
+      }
+      @media (max-width: 960px) {
+        .aerial #weather svg { display: none; }
+        .aerial #weather button { padding-inline: 4px; font-size: 9px; }
+        .aerial .label { letter-spacing: 0; }
+        .altimeter { font-size: 9px; }
+      }
+      @media (max-width: 600px), (max-height: 550px) {
+        .aerial .label { white-space: normal; text-align: center; }
+        .aerial #wreck section { flex-direction: column; gap: 4px; }
+        .altimeter { height: 20%; top: 43%; width: 7px; font-size: 8px; }
+        .altimeter b { font-size: 9px; padding: 2px; }
+      }
     </style>
   </head>
   <body>
@@ -1155,6 +1275,7 @@
         <div id="live" class="status"><i></i><span>QNX OS 8.0 · WAITING</span></div>
       </div>
       <div id="selectors" class="row">
+        <nav id="vehicles" class="group" aria-label="Vehicle" title="Switch vehicle · V" aria-keyshortcuts="v"></nav>
         <nav id="cameras" class="group" aria-label="Camera"></nav>
         <nav id="views" class="group" aria-label="Viewport" title="Cycle view · F"></nav>
       </div>
@@ -1206,6 +1327,8 @@
       <ul class="summary"></ul>
       <button id="inspect">Inspect Receipts<span data-icon="arrow"></span></button>
     </aside>
+    <div class="altimeter" id="rawAlt"><b></b></div>
+    <div class="altimeter" id="shieldAlt"><b></b></div>
     <div id="vector" role="status" hidden>MANUAL CONTROL</div>
     <div id="notice" role="status" class="glass" hidden></div>
     <div id="caption" class="glass" hidden><small></small><span></span><button id="stop">Stop</button></div>
@@ -1213,6 +1336,7 @@
       <div class="row" id="actions">
         <div id="drive" title="Hold a key to steer">
           <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive</span>
+          <b class="flight">+</b><kbd class="flight" title="Descend">Q</kbd><kbd class="flight" title="Climb">E</kbd>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -1259,6 +1383,8 @@
         mute: 'M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6',
         sound: 'M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q6 7 0 14',
         sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+        wind: 'M2 8h12a3 3 0 1 0-3-3M3 12h16a2 2 0 1 0-2-2M5 16h10a3 3 0 1 1-3 3',
+        down: 'M5 4v11m-3-3 3 3 3-3M12 8v13m-3-3 3 3 3-3M19 4v11m-3-3 3 3 3-3',
         wet: 'M12 2Q5 10 5 14a7 7 0 1 0 14 0q0-4-7-12ZM9 14q0 2 2 3',
         storm: 'M7 16H5a4 4 0 1 1 1-8 6 6 0 0 1 12 1 4 4 0 1 1 0 7h-1m-4-5-4 6h5l-3 5',
       };
@@ -1275,7 +1401,9 @@
       const bay = { width: 24, height: 7, depth: 16 },
         halfX = bay.width / 2, halfZ = bay.depth / 2;
       const cameras = ['ISO', 'CHASE', 'ORBIT'],
-        conditions = ['DRY', 'WET/ICE', 'STORM'],
+        groundConditions = ['DRY', 'WET/ICE', 'STORM'],
+        airConditions = ['CALM', 'WIND SHEAR', 'DOWNDRAFT'],
+        floorZ = 0.5, ceilingZ = 6.2,
         missions = ['8-Obs Swarm', 'Pincer', 'Pop-Out', '3-Pursuer', 'Billiard', 'Chatter'];
       const canvas = $('#bay'),
         dialog = $('#receipts');
@@ -1289,7 +1417,9 @@
         drive = [0, 0],
         lastPacket = -Infinity,
         fresh = false;
+      let conditions = groundConditions;
       let sim = {
+        veh: 0,
         scen: 0,
         cond: 0,
         mu: 1,
@@ -1365,6 +1495,8 @@
         $('#restore').hidden = !document.body.classList.toggle('zen');
       }
       $('#restore').onclick = toggleZen;
+      buttons('#vehicles', ['ROVER', 'DRONE'], requestVehicle);
+      select('#vehicles', 0);
       buttons('#views', views, setViewport);
       setViewport(0);
       function toggleWing(key) {
@@ -1387,9 +1519,9 @@
         ['protected', 'QNX-SHIELD · QNX 8.0'],
       ]) {
         $('#' + id).innerHTML =
-          '<div class="label"><i></i>' +
+          '<div class="label"><i></i><span class="vehicleName">' +
           title +
-          '<span class="count"></span></div><div class="health">INTEGRITY<div class="meter"><b></b></div><span></span></div>';
+          '</span><span class="count"></span></div><div class="health">INTEGRITY<div class="meter"><b></b></div><span></span></div>';
       }
 
       const tactical = document.createElement('div');
@@ -1716,7 +1848,8 @@
       function burst(side, x, z, power, crate = false) {
         const size = clamp(0.4 + power * 0.17, 0.6, 2.3);
         if (!side) shake = max(shake, size);
-        rings.push({ side, x, z, age: 0, size, crate });
+        const altitude = sim.veh && !crate ? sim.unfiltered.z : 0;
+        rings.push({ side, x, z, altitude, age: 0, size, crate });
         for (let i = 0; i < 20 * size && sparks.length < 280; i++) {
           const a = Math.random() * TAU,
             s = (1.6 + Math.random() * 2.9) * size;
@@ -1724,7 +1857,7 @@
             side,
             x,
             z,
-            y: 0.14,
+            y: altitude || 0.14,
             vx: s * cos(a),
             vz: s * sin(a),
             vy: 0.8 + Math.random() * 2.85,
@@ -1759,6 +1892,40 @@
         );
         $('#median').textContent =
           'p50 ' + (stats.p50_ns == null ? '—' : (num(stats.p50_ns) / 1000).toFixed(2)) + ' µs';
+      }
+      function requestVehicle(vehicle) {
+        // The bridge resets the scenario on every vehicle command, even a redundant one.
+        if (vehicle === sim.veh) return;
+        releaseKeys();
+        command({ vehicle });
+      }
+      const altimeters = [$('#rawAlt b'), $('#shieldAlt b')];
+      function syncVehicle() {
+        const flying = sim.veh === 1;
+        document.body.classList.toggle('aerial', flying);
+        select('#vehicles', sim.veh);
+        $('#raw .vehicleName').textContent = flying ? 'UNFILTERED DRONE' : 'UNFILTERED AI';
+        $('#protected .vehicleName').textContent = flying ? 'QNX-SHIELD AERIAL · QNX 8.0' : 'QNX-SHIELD · QNX 8.0';
+        $('#wreckTitle').textContent = flying ? 'UNFILTERED DRONE DESTROYED' : 'UNFILTERED AI DESTROYED';
+        $('#drive').title = flying ? 'Fly · Q descend / E climb' : 'Hold a key to steer';
+        conditions = flying ? airConditions : groundConditions;
+        all('#weather button').forEach((b, i) => {
+          b.innerHTML = icon((flying ? ['sun', 'wind', 'down'] : ['sun', 'wet', 'storm'])[i]) + conditions[i];
+          b.title = conditions[i];
+        });
+        held.clear();
+        clearTimeout(brakeTimer);
+        driveChanged = false;
+        steering = throttle = 0;
+        drive = flying ? [0, 0, 0] : [0, 0];
+        all('#drive kbd').forEach((k) => k.classList.remove('on'));
+        for (const rig of rigs) {
+          rig.acquired = rig.reverse = false;
+          rig.camera = null;
+        }
+        lastSample = candidate = undefined;
+        lastLabel = -Infinity;
+        delete tactical.dataset.action;
       }
       function paintHUD() {
         $('#wreck').hidden = sim.u_hp > 0;
@@ -1816,8 +1983,55 @@
           ty: num(legacy ? d[6] : (d.ty ?? d.y ?? d[1])),
         };
       }
+      function flightAction(s) {
+        if (s.wd === 1) return ['watchdog', 'MID-AIR HOVER LOCK · AI KILLED'];
+        if (!s.clamped) return ['clear', 'NOMINAL · ALT ' + s.z.toFixed(1) + 'm CLEAR'];
+        const vertical = s.az - num(s.raw_az);
+        const projected = s.z + s.vz * 0.45;
+        if (min(s.z, projected) < floorZ + 1 && vertical > 0.01) return ['floor', 'FLOOR LIMIT 0.5m · CLIMBING'];
+        if (max(s.z, projected) > ceilingZ - 1 && vertical < -0.01)
+          return ['ceiling', 'CEILING 6.2m · DESCENDING'];
+
+        const yaw = s.heading ?? rigs[1].yaw,
+          fx = sin(yaw),
+          fy = cos(yaw);
+        let best = Infinity,
+          angle = 0;
+        function rank(x, y, z, r, vx, vy, vz) {
+          const dx = x - s.x,
+            dy = y - s.y,
+            dz = z - s.z;
+          const u = vx - s.vx,
+            v = vy - s.vy,
+            w = vz - s.vz;
+          const t = clamp(-(dx * u + dy * v + dz * w) / max(0.001, u * u + v * v + w * w), 0, 0.8);
+          const gap = hypot(dx + u * t, dy + v * t, dz + w * t) - r + 0.4 * t;
+          if (gap >= best) return;
+          best = gap;
+          angle = Math.round((atan2(fx * dy - fy * dx, fx * dx + fy * dy) * 180) / PI);
+        }
+        for (const [x, y, r, vx, vy, z, vz] of sim.obs) rank(x, y, z, r, vx, vy, vz);
+        for (const d of sim.drops) rank(d.x, d.y, d.z + d.r, d.r, d.vx, d.vy, d.vz);
+        for (const sign of [-1, 1]) {
+          rank(sign * halfX, s.y, s.z, 0, 0, 0, 0);
+          rank(s.x, sign * halfZ, s.z, 0, 0, 0, 0);
+        }
+        const right = fx * (s.ay - num(s.raw_ay)) - fy * (s.ax - num(s.raw_ax));
+        const response =
+          abs(vertical) > max(0.05, abs(right) * 0.45)
+            ? vertical > 0
+              ? 'CLIMBING'
+              : 'DIVING'
+            : abs(right) < 0.05
+              ? 'BRAKING'
+              : right > 0
+                ? 'DEFLECTING RIGHT'
+                : 'DEFLECTING LEFT';
+        return [response, 'AERIAL HAZARD ' + (angle >= 0 ? '+' : '') + angle + '° · ' + response];
+      }
       function tacticalAction() {
         const s = sim.shield;
+        if (sim.veh === 1) return flightAction(s);
         if (s.wd === 1) return ['watchdog', 'DEAD-MAN BRAKE · AI KILLED'];
         let eta = Infinity;
         for (const { impact: t, tx, ty, r, z } of sim.drops) {
@@ -1868,7 +2082,7 @@
         }
         // Debounce the action independently of changing bearings and countdowns.
         if (action !== tactical.dataset.action) {
-          if (fresh && action !== 'watchdog' && now - candidateSince < 150) return;
+          if (fresh && tactical.dataset.action && action !== 'watchdog' && now - candidateSince < 150) return;
           tactical.dataset.action = action;
         } else if (now - lastLabel < 90) return;
         lastLabel = now;
@@ -1916,7 +2130,8 @@
         }
         append(tracks.unfiltered, state.unfiltered, rigs[0]);
         append(tracks.shield, state.shield, rigs[1]);
-        tracks.obs = state.obs.map(([x, y, r, vx, vy], i) => append(tracks.obs[i], { x, y, r, vx, vy }));
+        tracks.obs = state.obs.map(([x, y, r, vx, vy, z, vz], i) =>
+          append(tracks.obs[i], { x, y, r, vx, vy, z, vz }));
         // The bridge compacts active drop slots. Match each previous crate once
         // by predicted position rather than interpolating between different slots.
         const old = tracks.drops.slice();
@@ -1958,8 +2173,11 @@
           if (b.ay != null) pose.ay = lerp(num(a.ay), b.ay, f) * decay;
           if (b.z != null) {
             pose.z = clamp(lerp(a.z, b.z, f), 0, bay.height);
-            pose.tx = lerp(a.tx, b.tx, f);
-            pose.ty = lerp(a.ty, b.ty, f);
+            pose.vz = lerp(a.vz, b.vz, f) * decay;
+            if (b.tx != null) {
+              pose.tx = lerp(a.tx, b.tx, f);
+              pose.ty = lerp(a.ty, b.ty, f);
+            }
           }
           if (b.heading != null) {
             const h = num(a.heading, b.heading);
@@ -1978,22 +2196,29 @@
           shield: car(tracks.shield, rigs[1]),
           obs: tracks.obs.map((list) => {
             const p = sample(list);
-            return [p.x, p.y, p.r, p.vx, p.vy];
+            return [p.x, p.y, p.r, p.vx, p.vy, p.z, p.vz];
           }),
           drops: tracks.drops.map(sample),
         };
       }
       function ingest(d) {
         if (!d || d.waiting || typeof d !== 'object') return;
-        const key = d.seq == null ? JSON.stringify(d) : d.seq + ':' + d.t;
+        const veh = d.veh === 1 ? 1 : 0;
+        const key = d.seq == null ? JSON.stringify(d) : d.seq + ':' + d.t + ':' + veh;
         if (key && key === seqKey) return;
-        const first = lastPacket === -Infinity;
+        const changed = veh !== sim.veh;
+        const first = lastPacket === -Infinity || changed;
         seqKey = key;
         lastPacket = performance.now();
         const old = sim,
           rest = { x: 0, y: 0, vx: 0, vy: 0 };
         const u = roverData(d.unfiltered, first ? rest : old.unfiltered),
           s = roverData(d.shield, first ? rest : old.shield);
+        if (veh) for (const r of [s, u]) {
+          r.z = num(r.z, 3.2);
+          r.vz = num(r.vz);
+          r.az = num(r.az);
+        }
         const stats = { ...old.stats, ...d.stats };
         for (const k of ['ai_pid', 'ham_restarts', 'w_rej']) if (d[k] != null) stats[k] = d[k];
         const ham = 'HAM PID ' + (stats.ai_pid || '—') + ' · ' + num(stats.ham_restarts) + ' Restarts';
@@ -2002,7 +2227,8 @@
           ? d.obs
               .filter(Array.isArray)
               .slice(0, 64)
-              .map((o) => [num(o[0]), num(o[1]), clamp(num(o[2], 0.2), 0.06, 1), num(o[3]), num(o[4])])
+              .map((o) => [num(o[0]), num(o[1]), clamp(num(o[2], 0.2), 0.06, 1), num(o[3]), num(o[4]),
+                num(o[5]), num(o[6])])
           : first
             ? []
             : old.obs;
@@ -2015,6 +2241,7 @@
         sim = {
           ...old,
           ...d,
+          veh,
           unfiltered: u,
           shield: s,
           stats,
@@ -2025,6 +2252,7 @@
           s_hp: clamp(num(d.s_hp, old.s_hp), 0, 100),
         };
         for (const k of ['wx', 'wy', 'mu']) sim[k] = num(sim[k], k === 'mu' ? 1 : 0);
+        if (changed) syncVehicle();
         recordPose(sim, lastPacket);
         updateTactical(lastPacket);
         const bounce = d.u_bounce,
@@ -2037,7 +2265,7 @@
           impactSound(x, power, false);
         }
         prevBounce = tag;
-        for (const crate of old.drops) {
+        for (const crate of changed ? [] : old.drops) {
           if (crate.z <= 0) continue;
           const next = drops.find((n) => hypot(n.x - crate.x, n.y - crate.y) < 0.15);
           if (next ? next.z > 0 : crate.z > 0.65) continue;
@@ -2082,7 +2310,7 @@
           hum.frequency.setTargetAtTime(s.clamped ? 146 : 84, audio.currentTime, 0.045);
           humGain.gain.setTargetAtTime(s.clamped ? 0.084 : 0.012, audio.currentTime, 0.06);
         }
-        if (first) logEvent('Telemetry connected', 'var(--mint)');
+        if (first) logEvent(changed && fresh ? (veh ? 'Drone selected' : 'Rover selected') : 'Telemetry connected', 'var(--mint)');
         if (!fresh || old.qnx !== sim.qnx || old.manual !== sim.manual) connection();
         updateChart(stats);
         if (
@@ -2127,9 +2355,10 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec4 surface;
 uniform mat4 vp,model;
-out vec3 P,N,C;
+out vec3 P,N,C,objectPos;
 flat out vec4 M;
 void main(){
+  objectPos=position;
   P=(model*vec4(position,1.)).xyz;
   // Orthogonal basis, with independent radial and vertical scale on beacons.
   mat3 m=mat3(model);
@@ -2143,7 +2372,7 @@ void main(){}`;
       const pbrFS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
-in vec3 P,N,C;
+in vec3 P,N,C,objectPos;
 flat in vec4 M;
 out vec4 pixel;
 uniform vec3 eye;
@@ -2157,7 +2386,7 @@ uniform vec2 resolution;
 uniform vec4 points[28];
 uniform vec3 energy[28];
 uniform int lightCount,weather,reflected,background;
-uniform float clockTime,flare;
+uniform float clockTime,flare,flightHeight;
 uniform vec4 roverPose;
 const float PI=3.14159265;
 const vec2 poisson[9]=vec2[9](vec2(0),vec2(.52,.19),vec2(-.32,.6),vec2(-.8,-.38),vec2(.12,-.74),vec2(.82,-.55),vec2(-.95,.26),vec2(.45,.96),vec2(-.4,-.96));
@@ -2196,9 +2425,39 @@ void main(){
   vec3 n=normalize(N),v=normalize(eye-P);
   float rough=M.x,metal=M.y,emission=M.z;
   int type=int(M.w+.5);
-  if(type==3){
+  if(type==11){
+    // Derivative-filtered metre grid with a brighter perimeter at the flight limits.
+    vec2 fw=max(fwidth(P.xz),vec2(.0001));
+    vec2 line=1.-smoothstep(vec2(.0),fw*1.2+.009,abs(fract(P.xz+.5)-.5));
+    line*=1.-smoothstep(vec2(.05),vec2(.22),fw);
+    vec2 edge=baySize.xz*.5-abs(P.xz);
+    float border=1.-smoothstep(.015,.05,min(edge.x,edge.y));
+    float approach=1.-smoothstep(0.,1.,abs(flightHeight-P.y));
+    float distanceFade=1.-.64*smoothstep(12.,28.,length(eye-P));
+    float a=(.008+.115*max(line.x,line.y))*distanceFade+.28*border;
+    float nearBody=smoothstep(.63,1.6,length(P.xz-roverPose.xy));
+    pixel=vec4(C*(1.+approach*.52),min(.68,a*(1.+approach*1.65))*mix(.14,1.,nearBody));return;
+  }
+  if(type==12){
+    // Phase-shifted counter-rotating blade exposures, resolved in rotor space.
+    vec2 q=objectPos.xz;
+    float r=length(q);
+    float theta=atan(q.y,q.x)+clockTime*emission+r*.58;
+    float blade=pow(.5+.5*cos(2.*theta),6.);
+    float rim=smoothstep(.93,.975,r);
+    float streak=smoothstep(.52,.94,cos(3.*theta));
+    pixel=vec4(mix(C,vec3(1.4),blade*.58),(.13+.41*blade+.52*rim+.19*streak*r)*smoothstep(.21,.32,r));return;
+  }
+  if(type==3||type==14){
     float rim=pow(1.-abs(dot(n,v)),2.35);
     float hex=hexGrid(vec2(atan(n.x,n.z)*4.45634,asin(clamp(n.y,-1.,1.))*4.46));
+    if(type==14){
+      float scan=exp(-abs(n.y-sin(clockTime*1.55))*18.);
+      float light=pow(max(0.,dot(n,normalize(vec3(-.32,.85,.4)))),14.);
+      float edge=pow(1.-abs(dot(n,v)),2.75);
+      float alpha=.026+.49*edge+.075*hex*(1.-smoothstep(.76,1.,abs(n.y)))+.04*scan+.017*flare;
+      pixel=vec4(C*(.54+edge+flare*.16+scan*.31)+vec3(.31*edge+light*.95),min(.85,alpha));return;
+    }
     float shimmer=.5+.5*sin(n.x*5.+n.z*4.+clockTime*1.7);
     float wave=fract(clockTime*.24)*1.4-.2;
     float pulse=exp(-abs(n.y-wave)*24.);
@@ -2224,6 +2483,14 @@ void main(){
   vec3 base=C;
   float occlusion=1.,wear=0.;
   bool wet=weather==1;
+  if(type==13){
+    vec2 fiber=mat2(.707,.707,-.707,.707)*vec2(objectPos.x,objectPos.z+objectPos.y)*88.;
+    float warp=mod(floor(fiber.x)+floor(fiber.y),2.);
+    float weave=sin(3.14159*fract(mix(fiber.x,fiber.y,warp)));
+    float detail=1.-smoothstep(.35,1.6,length(fwidth(fiber)));
+    base*=1.+detail*(weave*.7+warp*.45-.64);
+    rough+=detail*(warp-.5)*.16;
+  }
   if(type==1){
     vec2 p=P.xz;
     // Full-domain panels, with a second, tiled octave of the same brushed grain.
@@ -2262,8 +2529,10 @@ void main(){
     vec2 delta=p-roverPose.xy;
     vec2 body=abs(vec2(dot(delta,vec2(roverPose.z,-roverPose.w)),dot(delta,roverPose.wz)))/.62;
     float tire=length(max(abs(body-vec2(.448,.418))-vec2(.108,.075),0.));
-    occlusion*=mix(.16,1.,smoothstep(.0,.17,tire));
-    occlusion*=mix(.22,1.,smoothstep(.26,.91,length(body*vec2(1.14,.85))));
+    if(flightHeight<=0.){
+      occlusion*=mix(.16,1.,smoothstep(.0,.17,tire));
+      occlusion*=mix(.22,1.,smoothstep(.26,.91,length(body*vec2(1.14,.85))));
+    }else occlusion*=1.-.52*exp(-dot(delta,delta)*3.-max(0.,flightHeight-.25));
   }else{
     vec2 uv=P.xy+P.zy*vec2(.72,.26);
     float brush=type==5?0.:noiseAt(uv*vec2(.28,2.9))-.5;
@@ -2288,7 +2557,7 @@ void main(){
   float vis=background==1?1.:visibility(normalize(N));
   vec3 L=lightDir;
   vec3 color=gi*base*(.185+.15*n.y)*(1.-metal*.28);
-  if(type==5||type==7||type==9){
+  if(type==5||type==7||type==9||type==13){
     vec3 ray=reflect(-v,n);
     float sky=smoothstep(-.12,.62,ray.y);
     // Broad overhead softbox response instead of hard, repeated grazing bands.
@@ -2382,7 +2651,8 @@ void main(){
   float kind=params.x,alpha=params.y,age=params.z,seed=params.w;
   if(kind>1.5){
     float hot=exp(-uv.x*uv.x*6.)*(1.-smoothstep(.64,1.,abs(uv.y)));
-    if(kind>2.5)pixel=vec4(.45,.68,.93,alpha*hot);
+    if(kind>3.5)pixel=vec4(.66,1.41,1.95,alpha*hot*(.56+.44*uv.y));
+    else if(kind>2.5)pixel=vec4(.45,.68,.93,alpha*hot);
     else pixel=vec4(mix(vec3(4.,.45,.012),vec3(10.,5.,1.),hot),alpha*hot*(.62+.38*uv.y));
     return;
   }
@@ -2426,7 +2696,7 @@ out vec4 pixel;
 uniform sampler2D depths;
 uniform vec3 eye,forward,rightDir,upDir;
 uniform vec2 lens;
-uniform int weather,dropCount,side;
+uniform int weather,dropCount,side,aerial;
 uniform vec3 beams[16];
 uniform float clockTime;
 float depth(vec2 p){return (.1*96.)/(96.-texture(depths,p).r*95.9);}
@@ -2466,7 +2736,7 @@ void main(){
     vec2 d=abs(q-vec2(.0,-1.8))-vec2(5.5,.0);
     d.x+=.11*(7.-sampleP.y);
     float spot=1.-smoothstep(.0,radius,length(d));
-    scatter+=vec3(.62,.81,1.)*spot*stepLen*(weather==2?.14:.07);
+    scatter+=vec3(.62,.81,1.)*spot*stepLen*(aerial==1?.045:weather==2?.14:.07);
   }
   // Narrow drop beams can fit between two march samples. Integrate the
   // visible chord of each concentric cylinder instead of flickering on/off.
@@ -2486,8 +2756,8 @@ void main(){
     beam*=1.-.72*smoothstep(2.6,7.,h);
     scatter+=(side==0?vec3(2.4,.058,.028):vec3(2.,.85,.05))*beam*(.93+.07*sin(clockTime*9.));
   }
-  float fog=1.-exp(-max(0.,distanceM-2.)*(weather==2?.061:.005));
-  scatter+=vec3(.077,.127,.194)*fog;
+  float fog=1.-exp(-max(0.,distanceM-2.)*(aerial==1?.021+.006*float(weather):weather==2?.061:.005));
+  scatter+=(aerial==1?vec3(.15,.196,.23):vec3(.077,.127,.194))*fog;
   pixel=vec4(scatter,clamp(1.-ao*.18,.38,1.)*(1.-fog*.83));
 }`;
       const blurFS = `#version 300 es
@@ -2716,9 +2986,7 @@ void main(){
           else box(0, 0, 0, w, length, w, m);
         });
       }
-      function orb(x, y, z, r, m, half = false) {
-        const cols = half ? 48 : 9,
-          rows = half ? 16 : 6;
+      function orb(x, y, z, r, m, half = false, cols = half ? 48 : 9, rows = half ? 16 : 6) {
         let prev;
         for (let j = 0; j <= rows; j++) {
           const e = PI * 0.5 * (half ? j / rows : (j * 2) / rows - 1),
@@ -2898,6 +3166,7 @@ void main(){
         body: new Batch(),
         crates: new Batch(),
         instances: [],
+        transparent: [],
         trail: [],
         fx: new Batch(),
         yaw: 0.96,
@@ -3234,7 +3503,7 @@ void main(){
       // Immutable meshes are uploaded once. Shadow, mirror and color passes
       // reuse the same transforms; only trails, particles and markers stream.
       const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-      function instance(rig, mesh, size, height = size) {
+      function instance(rig, mesh, size, height = size, list = rig.instances) {
         const model = new Float32Array([
           ...scale(axisX, size),
           0,
@@ -3245,7 +3514,367 @@ void main(){
           ...origin,
           1,
         ]);
-        rig.instances.push({ mesh, model });
+        list.push({ mesh, model });
+      }
+      // Aerial kit. The three airframes and all repeatable parts stay resident after first flight.
+      const rotors = [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ];
+      const cyan = [0.035, 0.67, 1],
+        carbon = mat(0.043, 0.056, 0.068, 0.34, 0.58, 0, 13);
+      const motorX = 0.424,
+        motorZ = 0.34,
+        bladeRadius = 0.264;
+      function quadrotor(side, dead) {
+        const paint = dead ? black : side ? silver : titanium;
+        const lamp = dead ? rubber : side ? green : warning;
+        // Stepped composite keel, inset belt and silver fairing.
+        shell(
+          [
+            [-0.105, 0.089, 0.216, 0.067],
+            [-0.083, 0.133, 0.272, 0.092],
+            [-0.043, 0.158, 0.315, 0.104],
+            [0.023, 0.155, 0.327, 0.105],
+            [0.059, 0.128, 0.29, 0.096],
+          ],
+          carbon
+        );
+        shell(
+          [
+            [0.031, 0.154, 0.321, 0.117],
+            [0.047, 0.155, 0.32, 0.115],
+            [0.059, 0.15, 0.31, 0.11],
+          ],
+          titanium
+        );
+        shell(
+          [
+            [0.055, 0.153, 0.318, 0.116],
+            [0.077, 0.147, 0.312, 0.118],
+            [0.108, 0.125, 0.26, 0.11, 0.018],
+            [0.131, 0.092, 0.173, 0.084, 0.021],
+            [0.136, 0.06, 0.134, 0.056, 0.022],
+          ],
+          paint
+        );
+        for (const s of [-1, 1]) {
+          local(s * 0.143, 0, -0.03, 0, 0, s * 0.19, () => {
+            box(0, 0, 0, 0.03, 0.079, 0.33, titanium, 0.01);
+            for (let j = 0; j < 8; j++) box(s * 0.016, 0.006, j * 0.028 - 0.109, 0.006, 0.046, 0.014, rubber);
+          });
+          box(s * 0.084, 0.044, -0.286, 0.068, 0.014, 0.018, lamp, 0.006);
+          // Swept carbon landing gear with rubber feet.
+          for (const j of [-1, 1])
+            rod([s * 0.075, -0.069, j * 0.121], [s * 0.16, -0.218, j * 0.18], 0.024, carbon, true);
+          rod([s * 0.16, -0.218, -0.21], [s * 0.16, -0.218, 0.206], 0.028, titanium, true);
+          for (const j of [-1, 1]) box(s * 0.16, -0.23, j * 0.164, 0.042, 0.019, 0.085, rubber, 0.011);
+        }
+        // Visible rear status spine, forward gimbal and roof LiDAR.
+        box(0, -0.006, -0.319, 0.159, 0.06, 0.022, black, 0.01);
+        box(0, -0.001, -0.332, 0.117, 0.019, 0.008, lamp, 0.004);
+        local(0, -0.071, 0.295, 0, PI / 2, 0, () => {
+          cylinder(0, 0, 0, 0.071, 0.099, titanium, 20);
+          cylinder(0, 0.052, 0, 0.055, 0.02, alloy, 20);
+          cylinder(0, 0.064, 0, 0.047, 0.012, glass, 20);
+          cylinder(0, 0.071, 0, 0.021, 0.004, dead ? glass : glow(cyan, 1.6));
+        });
+        local(0, 0.133, -0.036, 0, 0, 0, () => {
+          shell(
+            [
+              [0, 0.074],
+              [0.018, 0.077],
+              [0.037, 0.069],
+            ],
+            titanium,
+            24
+          );
+          cylinder(0, 0.036, 0, 0.07, 0.012, lamp, 24);
+          shell(
+            [
+              [0.041, 0.068],
+              [0.055, 0.064],
+              [0.074, 0.045],
+              [0.08, 0.018],
+            ],
+            glass,
+            24
+          );
+        });
+        for (const [s, j] of rotors) {
+          const x = s * motorX,
+            z = j * motorZ;
+          const a = [s * 0.106, -0.024, j * 0.132],
+            b = [x, 0.047, z];
+          rod(a, b, 0.063, paint);
+          rod([a[0], a[1] - 0.025, a[2]], [x, 0.022, z], 0.05, carbon, true);
+          rod([s * 0.229, 0.036, j * 0.213], [x, 0.082, z], 0.012, alloy);
+          local(x, 0, z, 0, 0, 0, () => {
+            shell(
+              [
+                [-0.045, 0.04],
+                [-0.024, 0.064],
+                [0.015, 0.075],
+                [0.079, 0.073],
+                [0.096, 0.061],
+              ],
+              carbon,
+              20
+            );
+            cylinder(0, 0.01, 0, 0.077, 0.019, lamp, 20);
+            cylinder(0, 0.086, 0, 0.074, 0.024, paint, 20, 0.068);
+            for (let i = 0; i < 12; i++)
+              local(0, 0, 0, (i * TAU) / 12, 0, 0, () => box(0, 0.047, 0.074, 0.009, 0.041, 0.008, titanium));
+            cylinder(0, 0.115, 0, 0.052, 0.04, black, 16, 0.044);
+            cylinder(0, 0.146, 0, 0.031, 0.034, alloy, 16, 0.012);
+            if (dead)
+              local(0, 0.132, 0, s * j * 0.62, 0, 0, () =>
+                box(0, 0, 0, 0.038, 0.009, 2 * bladeRadius, carbon, 0.014)
+              );
+          });
+        }
+      }
+      function hunterPod(color) {
+        shell(
+          [
+            [-0.59, 0.19],
+            [-0.42, 0.49],
+            [-0.17, 0.61],
+            [0.18, 0.61],
+            [0.34, 0.49],
+            [0.43, 0.25],
+          ],
+          titanium,
+          20
+        );
+        cylinder(0, -0.08, 0, 0.63, 0.13, glow(color, 3.6), 20);
+        cylinder(0, -0.56, 0, 0.25, 0.08, glow(color, 4));
+        cylinder(0, 0.385, 0, 0.32, 0.064, alloy);
+        annulus(0, 0, 1, 0.053, glow(color, 2.9), 0.088, 40);
+        for (let i = 0; i < 4; i++)
+          local(0, 0, 0, (i * PI) / 2, 0, 0, () => {
+            box(0, 0.084, 0.75, 0.2, 0.105, 0.53, alloy, 0.035);
+            local(0, 0.096, 0.985, 0.28, 0.4, 0, () => {
+              box(0, 0, 0, 0.42, 0.166, 0.2, carbon, 0.041);
+              box(0, 0.084, 0, 0.32, 0.015, 0.081, glow(color, 2.4));
+            });
+          });
+      }
+      // Recessed hangar bays: clerestory glazing, steel X-bracing and service galleries.
+      // Built separately so the ground test bay keeps its original geometry and lighting.
+      function hangarWall(width, count) {
+        const span = width / count;
+        const cladding = mat(0.19, 0.225, 0.245, 0.7, 0.24, 0, 2);
+        const daylight = glow([0.69, 0.82, 0.89], 1.12);
+        box(0, 3.9, -0.12, width, 7.8, 0.2, cladding);
+        for (let i = 0; i < count; i++) {
+          const x = (i + 0.5 - count * 0.5) * span;
+          local(x, 0, 0, 0, 0, 0, () => {
+            for (const s of [-1, 1]) {
+              box(s * span * 0.5, 3.5, 0.05, 0.19, 7, 0.19, titanium);
+              box(s * span * 0.5, 3.5, 0.16, 0.27, 7, 0.04, steel);
+              rod([s * (span * 0.5 - 0.12), 3.36, 0.04], [-s * (span * 0.5 - 0.12), 5.61, 0.04], 0.074, steel);
+              rod([s * (span * 0.5 - 0.14), 5.34, 0.09], [s * (span * 0.5 - 0.14), 6.93, 1.42], 0.135, titanium);
+              box(s * (span * 0.5 - 0.22), 1.44, 0.04, 0.062, 2.88, 0.14, steel);
+              for (const y of [0.5, 2.95, 5.4]) box(s * span * 0.5, y, 0.08, 0.32, 0.19, 0.28, black);
+            }
+            for (let j = -8; j <= 8; j++) box((j * span) / 18, 4.45, 0, 0.016, 2.32, 0.02, steel);
+            box(0, 6.14, 0, span - 0.32, 0.96, 0.042, daylight);
+            box(0, 6.14, 0.05, span, 0.043, 0.08, steel);
+            for (let j = -5; j <= 5; j++) box((j * span) / 12, 6.14, 0.055, 0.042, 1.03, 0.085, steel);
+            for (const y of [5.61, 6.67]) box(0, y, 0.06, span, 0.115, 0.16, titanium);
+            box(0, 1.19, 0, span - 0.85, 2.38, 0.078, slate);
+            for (let j = 0; j < 12; j++) box(0, 0.12 + j * 0.193, 0.04, span - 0.85, 0.012, 0.019, black);
+            for (const s of [-1, 1]) box(s * (span * 0.5 - 0.41), 1.18, 0.07, 0.08, 2.38, 0.08, titanium);
+            box(0, 2.48, 0.078, span - 0.73, 0.175, 0.12, black);
+            box(0, 2.46, 0.151, 1.44, 0.068, 0.035, strip);
+            stencilNumber(0, -0.165);
+            stencilNumber(i + 1, 0.135);
+            for (let j = 0; j < 3; j++) {
+              const h = 2.71 + j * 0.084;
+              rod([-span * 0.5, h, 0.14], [span * 0.5, h, 0.14], 0.069, steel, true);
+            }
+            for (let j = 0; j < 9; j++) box(((j - 4) * span) / 9, 3.36, 0.42, 0.022, 0.6, 0.022, rail);
+            for (const y of [3.32, 3.64]) box(0, y, 0.42, span, 0.022, 0.022, rail);
+            box(0, 3.02, 0.2, span, 0.117, 0.51, titanium);
+            box(0, 3.05, 0.45, span, 0.045, 0.06, steel);
+          });
+        }
+      }
+      function hangarRoof() {
+        box(0, 7.06, 0, 24, 0.12, 16, slate);
+        for (const x of [-8, -4, 0, 4, 8]) {
+          box(x, 6.986, 0, 1.67, 0.02, 15.9, strip);
+          for (const k of [-1, 0, 1]) box(x + 0.83 * k, 6.95, 0, 0.043, 0.084, 16, steel);
+        }
+        for (let j = -10; j <= 10; j++) box(0, 6.945, j * 0.75, 24, 0.045, 0.039, steel);
+        for (const z of [-6, -3, 0, 3, 6]) {
+          for (const h of [6.45, 6.88]) box(0, h, z, 24, 0.09, 0.13, titanium);
+          for (let j = 0; j < 36; j++)
+            rod(
+              [(j * 2) / 3 - 12, 6.45 + (j % 2) * 0.43, z],
+              [((j + 1) * 2) / 3 - 12, 6.88 - (j % 2) * 0.43, z],
+              0.063,
+              steel
+            );
+        }
+        for (const x of [-6, 6]) {
+          box(x, 6.35, 0, 0.23, 0.27, 16, rail);
+          for (const y of [6.2, 6.49]) box(x, y, 0, 0.38, 0.052, 16, steel);
+          for (let j = -12; j <= 12; j++) box(x, 6.35, j * 0.62, 0.257, 0.28, 0.034, rail);
+        }
+      }
+      let aerialKit;
+      function buildAerialKit() {
+        const colors = [amber, cyan];
+        return {
+          walls: [
+            [0, -halfZ, 0, 24, 4],
+            [0, halfZ, PI, 24, 4],
+            [-halfX, 0, PI / 2, 16, 3],
+            [halfX, 0, -PI / 2, 16, 3],
+          ].map(([x, z, yaw, w, n]) => staticMesh(() => local(x, 0, z, yaw, 0, 0, () => hangarWall(w, n)))),
+          roof: staticMesh(() => local(0, 0.8, 0, 0, 0, 0, hangarRoof)),
+          hull: [0, 1, 2].map(i => staticMesh(() => quadrotor(i === 1, i === 2))),
+          pods: colors.map(color => staticMesh(() => hunterPod(color))),
+          bubble: staticMesh(() => orb(0, 0, 0, 1, mat(0.052, 1.14, 0.54, 0.4, 0, 0, 14), false, 64, 36)),
+          planes: staticMesh(() => {
+            for (const y of [floorZ, ceilingZ])
+              face(
+                [-halfX, y, -halfZ],
+                [-halfX, y, halfZ],
+                [halfX, y, halfZ],
+                [halfX, y, -halfZ],
+                mat(0.26, 0.94, 1.54, 0.4, 0, 0, 11)
+              );
+          }),
+          blades: [red, mint].map((color, i) =>
+            [-1, 1].map(sign =>
+              staticMesh(() => {
+                const tint = sign < 0 ? color : i ? cyan : amber;
+                annulus(0, 0, 1, 0.81, mat(...scale(tint, 1.66), 0.4, 0, sign * 81, 12), 0, 40);
+              })
+            )
+          ),
+        };
+      }
+      function fly(rig, r, side, dt, t) {
+        const dead = !side && sim.u_hp <= 0;
+        const speed = hypot(r.vx, r.vy);
+        const course = r.heading ?? (speed > 0.24 ? atan2(r.vx, r.vy) : rig.yaw);
+        if (rig.snap) {
+          rig.camera = null;
+          rig.yaw = course;
+          rig.pitch = rig.roll = rig.flare = rig.fallSpeed = 0;
+          rig.altitude = r.z;
+          rig.snap = false;
+        }
+        if (!dead && !sim.manual && !held.size)
+          rig.yaw += clamp(wrapAngle(course - rig.yaw) * (1 - exp(-dt * 5)), -dt * 2.5, dt * 2.5);
+        const fx = sin(rig.yaw),
+          fy = cos(rig.yaw);
+        const ax = r.ax * 0.045 + r.vx * 0.046,
+          ay = r.ay * 0.045 + r.vy * 0.046;
+        const ease = 1 - exp(-dt * 8);
+        rig.pitch += ((dead ? -0.19 : clamp(fx * ax + fy * ay, -0.38, 0.38)) - rig.pitch) * ease;
+        rig.roll += ((dead ? 0.39 : clamp(fx * ay - fy * ax, -0.41, 0.41)) - rig.roll) * ease;
+        rig.flare += ((r.clamped ? 1 : 0) - rig.flare) * ease;
+        if (dead) {
+          rig.fallSpeed += dt * 9.81;
+          rig.altitude = max(0.25, rig.altitude - rig.fallSpeed * dt);
+        } else {
+          rig.fallSpeed = 0;
+          rig.altitude = r.z + 0.012 * sin(t * 3.1) * max(0, 1 - hypot(speed, r.vz) * 5);
+        }
+        const label = altimeters[side],
+          z = dead ? rig.altitude : r.z;
+        const value = z.toFixed(1) + 'm';
+        if (label.textContent !== value) label.textContent = value;
+        label.style.top = clamp(((ceilingZ - z) / (ceilingZ - floorZ)) * 100, 0, 100).toFixed(2) + '%';
+      }
+      function aircraft(rig, side, r, t) {
+        const dead = !side && sim.u_hp <= 0;
+        local(r.x, rig.altitude, r.y, rig.yaw, rig.pitch, rig.roll, () => {
+          instance(rig, aerialKit.hull[dead ? 2 : side], 1);
+          if (dead) {
+            point(rig, pos(0, 0.23, 0), amber, 1.6 + 0.3 * sin(t * 17), 1.6);
+            return;
+          }
+          for (const [s, j] of rotors) {
+            local(s * motorX, 0.134, j * motorZ, 0, 0, 0, () => {
+              instance(rig, aerialKit.blades[side][s === j ? 0 : 1], bladeRadius, 1, rig.transparent);
+              if ((t * 1.55 + s * 0.25) % 1 < 0.13) {
+                const led = side ? (j > 0 ? cyan : mint) : j > 0 ? amber : red;
+                cylinder(0, -0.18, 0, 0.042, 0.028, glow(led, 7), 10);
+                point(rig, pos(0, -0.18, 0), led, 0.17, 0.48);
+              }
+            });
+          }
+          point(rig, pos(0, 0.11, -0.45), side ? mint : red, 0.14, 0.85);
+        });
+        if (side) {
+          local(r.x, rig.altitude, r.y, 0, 0, 0, () => {
+            instance(rig, aerialKit.bubble, 0.93, 0.93, rig.transparent);
+            if (r.wd === 1) {
+              annulus(0, 0, 1.24, 0.024, gold, 0, 96);
+              annulus(0, 0, 1.32, 0.018, gold, 0, 96, 4);
+              for (let j = 0; j < 8; j++)
+                local(0, 0, 0, (j * PI) / 4, 0, 0, () => box(0, 0, 1.24, 0.03, 0.14, 0.028, gold));
+              point(rig, pos(0, -0.28, 0), amber, 1.5, 1.9);
+            }
+          });
+        }
+      }
+      function hunter(rig, o, index, t) {
+        const [x, y, r, vx, vy, z, vz] = o,
+          type = index % 3 === 1 ? 1 : 0;
+        const color = type ? cyan : amber;
+        local(x, z, y, t * (type ? -4 : 4) + index, 0, 0, () => instance(rig, aerialKit.pods[type], r));
+        point(rig, [x, z - r * 0.72, y], color, 0.57, 1.28);
+        annulus(x, y, r * 0.72, 0.012, glow(color, 1.6), 0.014, 24);
+        if (hypot(vx, vy, vz) > 0.03) {
+          // Orient the cone's +Y axis into all three components of velocity.
+          local(x, z, y, atan2(vx, vy), atan2(hypot(vx, vy), vz), 0, () => {
+            cylinder(0, r + 0.135, 0, 0.077, 0.154, glow(color, 2.55), 8, 0.004);
+            cylinder(0, r + 0.026, 0, 0.065, 0.045, glow(color, 1.76), 8, 0.033);
+          });
+        }
+      }
+      function flightRibbon(rig, r, t) {
+        // Helix about a short extrapolation. Limit acceleration to the first 420 ms.
+        const fx = sin(rig.yaw),
+          fy = cos(rig.yaw);
+        const speed = hypot(r.vx, r.vy, r.vz),
+          extra = max(0, 2.7 - speed);
+        const horizon = min(1.65, 5.8 / max(speed, 0.1));
+        let last;
+        for (let i = 0; i <= 56; i++) {
+          const u = i / 56,
+            h = horizon * u,
+            k = min(h, 0.42),
+            acc = k * (h - 0.5 * k);
+          const a = u * TAU * 1.06 - 0.54;
+          const radius = 1.21 * min(1, u * 4) * (1 - 0.29 * u);
+          const offset = radius * cos(a);
+          const x = r.x + (r.vx + fx * extra) * h + r.ax * acc + fy * offset;
+          const y = r.y + (r.vy + fy * extra) * h + r.ay * acc - fx * offset;
+          const z = clamp(rig.altitude + r.vz * h + r.az * acc + radius * sin(a), floorZ, ceilingZ);
+          const width = (0.123 + 0.025 * sin(u * 27 - t * 6)) * (1 - u * 0.68);
+          const edge = [fy * cos(a) * width, sin(a) * width, -fx * cos(a) * width];
+          const p = [x, z, y],
+            l = sub(p, edge),
+            b = add(p, edge),
+            outer = add(b, scale(edge, 0.13));
+          if (last) {
+            const fade = min(1, u * 8, (1 - u) * 7);
+            const pulse = 0.5 + 0.5 * cos(u * 28 - t * 6);
+            face(last.l, l, b, last.b, mat(0.031, 1.64, 0.72, 0.4, 0, fade * (0.23 + 0.16 * pulse), 10));
+            face(last.b, b, outer, last.outer, mat(0.34, 2.2, 1.16, 0.4, 0, fade * 0.7, 10));
+          }
+          last = { l, b, outer };
+        }
       }
       function steerRover(rig, r, side, dt) {
         const speed = hypot(r.vx, r.vy), moving = speed >= 0.25;
@@ -3510,7 +4139,9 @@ void main(){
         spriteCount = 0;
         const hp = side ? sim.s_hp : sim.u_hp;
         const fx = sin(rig.yaw), fz = cos(rig.yaw);
-        const x = r.x + 0.31 * fx, z = r.y + 0.31 * fz;
+        const nozzle = sim.veh ? .07 : .31;
+        const x = r.x + nozzle * fx, z = r.y + nozzle * fz;
+        const burn = sim.veh ? rig.altitude + .02 : .29;
         if (hp < 70) {
           const severity = 1 - hp / 70;
           rig.emission = (rig.emission ?? 1) + dt * (9 + 10 * severity);
@@ -3518,7 +4149,7 @@ void main(){
             rig.emission--;
             const offset = (Math.random() - 0.5) * 0.24;
             smoke.push({
-              side, x: x + fz * offset, z: z - fx * offset, y: 0.34,
+              side, x: x + fz * offset, z: z - fx * offset, y: burn + .05,
               vx: r.vx * 0.64, vz: r.vy * 0.64, rise: 0.8 + Math.random() * 0.45,
               age: 0, life: 1.24 + severity * 0.72, seed: Math.random() * 96,
             });
@@ -3536,7 +4167,7 @@ void main(){
               const f = (t * (1.55 + 0.12 * i) + i * 0.37) % 1;
               const offset = 0.135 * sin(i * 4) + 0.035 * sin(t * 7 + i);
               const height = (0.14 + (1 - hp / 35) * 0.117) * (1 + 0.25 * cos(i * 7 + t * 13));
-              const px = x + fz * offset, pz = z - fx * offset, y = 0.29 + height * (0.59 + f);
+              const px = x + fz * offset, pz = z - fx * offset, y = burn + height * (0.59 + f);
               const drift = 0.055 + 0.04 * f;
               sprite(1, px, y, pz, 0.16 - f * 0.06, height, sin(PI * f), f, i * 9.15,
                 px + (sim.wx - r.vx) * drift, y, pz + (sim.wy - r.vy) * drift);
@@ -3549,7 +4180,19 @@ void main(){
           sprite(2, p.x, p.y, p.z, 0.005, 0, min(1, p.life * 4), 0, 0,
             p.x - p.vx * trail, max(0, p.y - p.vy * trail), p.z - p.vz * trail);
         }
-        if (sim.cond) {
+        if (sim.veh && sim.cond) {
+          const down = sim.cond === 2;
+          const gust = atan2(sim.wy,sim.wx);
+          const vx = down ? 0 : 7*cos(gust), vy = down ? -8 : 0, vz = down ? 0 : 7*sin(gust);
+          for (const [a,b,c,k] of weatherSeeds) {
+            if (k < (camera === 'ISO' ? .88 : .69)) continue;
+            const speed = .65+k*.56, trail = .08+.053*k;
+            const x = wrap(a+vx*t*speed,bay.width)-halfX;
+            const y = wrap(b+vy*t*speed,bay.height);
+            const z = wrap(c+vz*t*speed,bay.depth)-halfZ;
+            sprite(4,x,y,z,.009,0,.32+.4*k,0,0,x-vx*trail,y-vy*trail,z-vz*trail);
+          }
+        } else if (sim.cond) {
           const storm = sim.cond === 2;
           const wind = hypot(sim.wx, sim.wy), factor = storm && wind > 0 ? max(1, 4 / wind) : 1;
           const vx = wind ? sim.wx * factor : storm ? 4.6 : 0.84,
@@ -3576,18 +4219,28 @@ void main(){
         rig.lightCount = 0;
         batch = rig.body;
         batch.length = 0;
-        rover(rig, r, side, t);
-        if (side) {
+        if (sim.veh) {
+          rig.transparent.length = 0;
+          aircraft(rig, side, r, t);
+          pose.obs.forEach((o,i) => hunter(rig,o,i,t));
+        } else rover(rig, r, side, t);
+        if (!sim.veh && side) {
           prediction(rig, r, pose.obs, dt);
           annulus(r.x, r.y, 0.664, 0.015, glow(mint, 1.55), 0.012);
           point(rig, [r.x, 0.41, r.y], mint, 0.32 + 0.8 * rig.flare, 1.05);
         }
         for (const d of pose.drops) drawCrate(rig, d, side, t);
         if (rig.crates.length) rig.crates.upload(true);
-        for (const o of pose.obs) pylon(rig, o, side);
+        if (!sim.veh) for (const o of pose.obs) pylon(rig, o, side);
         batch = rig.fx;
         batch.length = 0;
-        trajectory(rig, r, side, t);
+        if (sim.veh) {
+          if (side && r.wd !== 1) flightRibbon(rig, r, t);
+          pose.obs.forEach(([x,y,r,,,z], i) => {
+            const col = i % 3 === 1 ? cyan : amber;
+            if (z > r*.55) rod([x,.016,y],[x,z-r*.55,y],.009,mat(...col,.4,0,.39,10));
+          });
+        } else trajectory(rig, r, side, t);
         for (const ring of rings) {
           if (ring.side !== side && ring.side !== -1) continue;
           const f = ring.age / 0.74,
@@ -3598,9 +4251,9 @@ void main(){
             0.1 + f * ring.size,
             0.029,
             mat(...scale(col, 2.2), 0.5, 0, (1 - f) ** 2 * 0.65, 10),
-            0.019
+            ring.altitude || 0.019
           );
-          point(rig, [ring.x, 0.28, ring.z], col, (1 - f) * 2, 1.5);
+          point(rig, [ring.x, ring.altitude || 0.28, ring.z], col, (1 - f) * 2, 1.5);
         }
         batch = rig.body;
         for (const x of [-9, -3, 3, 9])
@@ -3936,7 +4589,7 @@ void main(){
           pitch = 0,
           dist = 0,
           lift = 0;
-        const center = overview ? [0, 0, 0] : [r.x, 0.52, r.y];
+        const center = overview ? [0, 0, 0] : [r.x, sim.veh ? rig.altitude : 0.52, r.y];
         if (overview) {
           // Fit the near floor corners AND the tops of the far pylons in the
           // unobstructed band. Fixed world framing, never chase the rover.
@@ -3946,23 +4599,30 @@ void main(){
           const s = sin(pitch),
             c = cos(pitch);
           const near = (halfZ + 0.25) * (s + bottom * c);
-          const far = halfZ * (s + top * c) + 1.1 * (c - top * s);
-          dist = max((halfX + 0.48) / lens[0] + halfZ * c + 1.1 * s, (near + far) / (bottom - top));
+          const topHeight = sim.veh ? ceilingZ : 1.1;
+          const far = halfZ * (s + top * c) + topHeight * (c - top * s);
+          dist = max((halfX + 0.48) / lens[0] + halfZ * c + topHeight * s, (near + far) / (bottom - top));
           lift = ((top + bottom) * dist + far - near) / 2;
         } else if (camera === 'ORBIT') {
           ({ yaw, pitch, distance: dist } = orbit);
         } else {
-          const desired = rig.yaw + PI;
+          const desired = rig.yaw + PI + (sim.veh ? .41 : 0);
           if (rig.camera?.mode !== 'CHASE') {
-            rig.follow = { x: axis(r.x), z: axis(r.y), yaw: axis(desired) };
+            rig.follow = { x: axis(r.x), z: axis(r.y), yaw: axis(desired), height: axis(center[1]) };
           }
           const follow = rig.follow;
           yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), 15, dt);
           center[0] = boundedSpring(follow.x, r.x, 48, dt);
           center[2] = boundedSpring(follow.z, r.y, 48, dt);
-          center[1] = 0.72;
-          pitch = 0.285;
-          dist = 3.15;
+          if (sim.veh) {
+            center[1] = boundedSpring(follow.height,rig.altitude,32,dt) + .14;
+            pitch = min(.22, max(.065,(6.75-center[1])/4.25));
+            dist = 4.25;
+          } else {
+            center[1] = 0.72;
+            pitch = 0.285;
+            dist = 3.15;
+          }
         }
         if (!side && !overview) {
           center[0] += 0.033 * shake * sin(t * 107);
@@ -4004,12 +4664,17 @@ void main(){
           if (!reflect) skirt.draw();
           // Cut away walls between the viewer and the test floor.
           const iso = camera === 'ISO';
-          if (eye[2] > -halfZ + 0.48) walls[0].draw();
-          if (!iso && eye[2] < halfZ - 0.48) walls[1].draw();
-          if (eye[0] > -halfX + 0.48) walls[2].draw();
-          if (eye[0] < halfX - 0.48) walls[3].draw();
-          if (eye[1] < 5.9) ceiling.draw();
-          if (iso || eye[1] < 5.9) gantry.draw();
+          const panels = sim.veh ? aerialKit.walls : walls;
+          if (eye[2] > -halfZ + 0.48) panels[0].draw();
+          if (!iso && eye[2] < halfZ - 0.48) panels[1].draw();
+          if (eye[0] > -halfX + 0.48) panels[2].draw();
+          if (eye[0] < halfX - 0.48) panels[3].draw();
+          if (sim.veh) {
+            if (eye[1] < 6.98) aerialKit.roof.draw();
+          } else {
+            if (eye[1] < 5.9) ceiling.draw();
+            if (iso || eye[1] < 5.9) gantry.draw();
+          }
         }
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
@@ -4035,7 +4700,8 @@ void main(){
         pbr.bind('grain', 3, grain);
         pbr.bind('floorPBR', 5, floorPBR);
         pbr.matrix('lightVP', lightVP);
-        pbr.int('weather', sim.cond);
+        pbr.int('weather', sim.veh ? 0 : sim.cond);
+        pbr.float('flightHeight', sim.veh ? rig.altitude : 0);
         pbr.float('clockTime', t);
         pbr.float('flare', side ? rig.flare : 0);
         pbr.vec4('roverPose', [r.x, r.y, cos(rig.yaw), sin(rig.yaw)]);
@@ -4054,7 +4720,7 @@ void main(){
           // Both ISO halves share the same fixed view. Cache only architecture
           // and its depth, never the deck, actors or their reflected light.
           const fixed = camera === 'ISO';
-          if (!fixed || cache.map !== lightmap || cache.pitch !== view.forward[1] || cache.height !== eye[1]) {
+          if (!fixed || cache.vehicle !== sim.veh || cache.map !== lightmap || cache.pitch !== view.forward[1] || cache.height !== eye[1]) {
             target(fixed ? cache : output);
             gl.clearColor(0.009, 0.014, 0.021, 1);
             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -4068,6 +4734,7 @@ void main(){
               pbr.int('background', 0);
               pbr.int('lightCount', rig.lightCount);
               cache.map = lightmap;
+              cache.vehicle = sim.veh;
               cache.pitch = view.forward[1];
               cache.height = eye[1];
             }
@@ -4085,8 +4752,19 @@ void main(){
           gl.depthMask(false);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-          rig.fx.draw();
-          if (side) {
+          if (sim.veh) {
+            gl.disable(gl.CULL_FACE);
+            if (!reflect) aerialKit.planes.draw();
+            rig.fx.draw();
+            for (const { mesh, model } of rig.transparent) {
+              if (mesh === aerialKit.bubble) gl.enable(gl.CULL_FACE);
+              pbr.matrix('model', model);
+              mesh.draw();
+            }
+            gl.enable(gl.CULL_FACE);
+            pbr.matrix('model', identity);
+          } else rig.fx.draw();
+          if (!sim.veh && side) {
             pbr.matrix(
               'model',
               new Float32Array([0.665, 0, 0, 0, 0, 0.665, 0, 0, 0, 0, 0.665, 0, r.x, 0.012, r.y, 1])
@@ -4125,6 +4803,7 @@ void main(){
         atmos.vec3('forward', view.forward);
         atmos.vec2('lens', view.lens);
         atmos.int('side', side);
+        atmos.int('aerial', sim.veh);
         atmos.int('weather', sim.cond);
         atmos.float('clockTime', t);
         const dropping = pose.drops.filter((d) => d.z > 0);
@@ -4208,8 +4887,14 @@ void main(){
           resize();
           simulateEffects(dt);
           const pose = renderPose(now, dt);
-          steerRover(rigs[0], pose.unfiltered, 0, dt);
-          steerRover(rigs[1], pose.shield, 1, dt);
+          if (sim.veh) {
+            aerialKit ??= buildAerialKit();
+            fly(rigs[0], pose.unfiltered, 0, dt, now*.001);
+            fly(rigs[1], pose.shield, 1, dt, now*.001);
+          } else {
+            steerRover(rigs[0], pose.unfiltered, 0, dt);
+            steerRover(rigs[1], pose.shield, 1, dt);
+          }
           if (sides.length === 1) {
             const hidden = rigs[1 - sides[0]];
             hidden.camera = null;
@@ -4284,15 +4969,21 @@ void main(){
         }
         sendingDrive = true;
         const side = driverSide(), yaw = rigs[side].yaw;
-        const r = side ? sim.shield : sim.unfiltered;
         // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
         const fx = sin(yaw), fz = cos(yaw);
-        const forward = r.vx * fx + r.vy * fz;
-        const slip = r.vx * fz - r.vy * fx;
-        const limit = driveLimit(), corner = limit * 0.9;
-        const lateral = clamp(forward * desiredTurn(forward) - slip * 5, -corner, corner);
-        const thrust = throttle * min(throttle * forward < 0 ? 7.5 : 6, sqrt(limit * limit - lateral * lateral));
-        drive = held.size ? [fx * thrust + fz * lateral, fz * thrust - fx * lateral] : [0, 0];
+        if (sim.veh === 1) {
+          const climb = Number(held.has('e') || held.has('E')) - Number(held.has('q') || held.has('Q'));
+          const weight = 6 / max(1, hypot(throttle, steering, climb));
+          drive = [(fx * throttle + fz * steering) * weight, (fz * throttle - fx * steering) * weight, climb * weight];
+        } else {
+          const r = side ? sim.shield : sim.unfiltered;
+          const forward = r.vx * fx + r.vy * fz;
+          const slip = r.vx * fz - r.vy * fx;
+          const limit = driveLimit(), corner = limit * 0.9;
+          const lateral = clamp(forward * desiredTurn(forward) - slip * 5, -corner, corner);
+          const thrust = throttle * min(throttle * forward < 0 ? 7.5 : 6, sqrt(limit * limit - lateral * lateral));
+          drive = held.size ? [fx * thrust + fz * lateral, fz * thrust - fx * lateral] : [0, 0];
+        }
         await command({ drive });
         sendingDrive = false;
         if (driveChanged) {
@@ -4301,7 +4992,7 @@ void main(){
         }
       }
       function updateDrive() {
-        const keys = Array.from(held).map((k) => keyMap[k] || k);
+        const keys = Array.from(held).map((k) => keyMap[k] || k.toUpperCase());
         all('#drive kbd').forEach((k) => k.classList.toggle('on', keys.includes(k.textContent)));
         steering = Number(keys.includes('A')) - Number(keys.includes('D'));
         throttle = Number(keys.includes('W')) - Number(keys.includes('S'));
@@ -4349,12 +5040,14 @@ void main(){
         if (dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.target.isContentEditable || e.target.matches?.('input, textarea, select')) return;
         const k = e.key.toLowerCase();
-        if (keyMap[k] || k === ' ') e.preventDefault();
+        const motion = keyMap[k] || (sim.veh === 1 && (k === 'q' || k === 'e'));
+        if (motion || k === ' ') e.preventDefault();
         if (e.repeat) return;
-        if (keyMap[k]) {
+        if (motion) {
           held.add(k);
           updateDrive();
         } else if (k === 'k' || k === 'p') toggleWing(k.toUpperCase());
+        else if (k === 'v') requestVehicle(1 - sim.veh);
         else if (k === 'r') $('#reset').click();
         else if (k === 'f') setViewport((viewport + 1) % views.length);
         else if (k === 'h') toggleZen();
