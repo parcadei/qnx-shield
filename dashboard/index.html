@@ -2382,6 +2382,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec4 surface;
 uniform mat4 vp,model;
+uniform int vehicleState; // shield, unfiltered or wreck, only for packed CAD vertices
 out vec3 P,N,C,objectPos;
 flat out vec4 M;
 void main(){
@@ -2391,6 +2392,17 @@ void main(){
   mat3 m=mat3(model);
   N=normalize(m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
   C=tint; M=surface;
+  if(surface.w>=32.){
+    M=vec4(surface.xy/255.,surface.z/32.,surface.w-32.);
+    if(vehicleState==1){
+      if(M.w==16.||M.w==12.)C=vec3(1.,.093,.015);
+      if(M.w==5.&&C.b>.5)C*=vec3(.32,.36,.43);
+    }else if(vehicleState==2){
+      C=C*.084+vec3(.005);
+      M=vec4(.77,.27,0.,0.);
+    }
+    if(M.w==12.)objectPos/=.264;
+  }
   gl_Position=vp*vec4(P,1.);
 }`;
       const depthFS = `#version 300 es
@@ -2505,11 +2517,11 @@ void main(){
     // Phase-shifted counter-rotating blade exposures, resolved in rotor space.
     vec2 q=objectPos.xz;
     float r=length(q);
-    float theta=atan(q.y,q.x)+clockTime*emission+r*.58;
+    float theta=atan(q.y,q.x)+clockTime*emission+(emission==0.?.06-.28*(1.-r):r*.58);
     float blade=pow(.5+.5*cos(2.*theta),6.);
     float rim=smoothstep(.93,.975,r);
     float streak=smoothstep(.52,.94,cos(3.*theta));
-    pixel=vec4(mix(C,vec3(1.4),blade*.58),(.13+.41*blade+.52*rim+.19*streak*r)*smoothstep(.21,.32,r));return;
+    pixel=vec4(mix(C,vec3(1.4),blade*.58),(.094+.31*blade+.34*rim+.13*streak*r)*smoothstep(.21,.32,r));return;
   }
   if(type==3||type==14){
     float rim=pow(max(0.,1.-abs(dot(n,v))),2.35);
@@ -2539,8 +2551,13 @@ void main(){
     vec3 plasma=mix(C,vec3(1.),.36*core*core);
     pixel=vec4(plasma*(.56+core*1.88+.26*bands+.83*pow(1.-facing,3.)),1.);return;
   }
-  if(type==10){
+  if(type==10||type==18){
     if(any(greaterThan(abs(P.xz),baySize.xz*.5)))discard;
+    if(type==18){
+      // Fade only the predicted ribbon where it crosses the airframe in projection.
+      vec3 center=vec3(roverPose.x,flightHeight,roverPose.y);
+      emission*=smoothstep(.115,.235,length(cross(center-eye,v)));
+    }
     pixel=vec4(C,emission);return;
   }
   if(emission>0.){pixel=vec4(C*emission,1.);return;}
@@ -2553,12 +2570,19 @@ void main(){
   vec2 ripple=vec2(0.);
   bool wet=weather!=0;
   if(type==13){
-    vec2 fiber=mat2(.707,.707,-.707,.707)*vec2(objectPos.x,objectPos.z+objectPos.y)*88.;
-    float warp=mod(floor(fiber.x)+floor(fiber.y),2.);
-    float weave=sin(3.14159*fract(mix(fiber.x,fiber.y,warp)));
-    float detail=1.-smoothstep(.35,1.6,length(fwidth(fiber)));
-    base*=1.+detail*(weave*.7+warp*.45-.64);
-    rough+=detail*(warp-.5)*.16;
+    // Two-over/two-under twill. Project the height slope into the surface's
+    // screen-space cotangent basis, so bundles move with each animated part.
+    vec2 uv=objectPos.xz+objectPos.y*vec2(.57,.82);
+    vec2 fiber=mat2(.866,.5,-.5,.866)*uv*102.;
+    float warp=step(2.,mod(floor(fiber.x)-floor(fiber.y),4.));
+    float phase=PI*fract(mix(fiber.x,fiber.y,warp));
+    float detail=1.-smoothstep(.28,1.1,length(fwidth(fiber)));
+    vec3 tx=cross(dFdy(P),n),ty=cross(n,dFdx(P));
+    vec2 du=mix(vec2(dFdx(fiber.x),dFdy(fiber.x)),vec2(dFdx(fiber.y),dFdy(fiber.y)),warp);
+    vec3 slope=tx*du.x+ty*du.y;
+    n=normalize(n-.115*detail*cos(phase)*slope/max(length(slope),1.e-10));
+    base*=1.+detail*(sin(phase)*.78+warp*.44-.71);
+    rough+=detail*(warp*.12-.034-.045*sin(phase));
   }
   if(type==1){
     vec2 p=P.xz;
@@ -2615,14 +2639,14 @@ void main(){
     gi=lm.rgb;occlusion*=lm.a*.72+.28;
     vec2 delta=p-roverPose.xy;
     vec2 body=abs(vec2(dot(delta,vec2(roverPose.z,-roverPose.w)),dot(delta,roverPose.wz)))/.62;
-    float tire=length(max(abs(body-vec2(.448,.418))-vec2(.108,.075),0.));
+    float tire=length(max(abs(body-vec2(.426,.565))-vec2(.102,.075),0.));
     if(flightHeight<=0.){
       occlusion*=mix(.16,1.,smoothstep(.0,.17,tire));
       occlusion*=mix(.22,1.,smoothstep(.26,.91,length(body*vec2(1.14,.85))));
     }else occlusion*=1.-.52*exp(-dot(delta,delta)*3.-max(0.,flightHeight-.25));
   }else{
     vec2 uv=objectPos.xy+objectPos.zy*vec2(.72,.26);
-    float brush=type==5||type==7?0.:noiseAt(uv*vec2(.28,2.9))-.5;
+    float brush=type==5||type==7||type==17?0.:noiseAt(uv*vec2(.28,2.9))-.5;
     base*=1.+brush*.18;
     rough=clamp(rough+brush*.09,.12,.93);
     if(type==5){
@@ -2637,9 +2661,10 @@ void main(){
       base*=.972+.09*grainX+.24*smoothstep(.64,.96,flakes);
     }
     if(type==9){
-      float milling=noiseAt(vec2(objectPos.x+objectPos.z,objectPos.y*2.2))-.5;
-      n=normalize(n+vec3(0.,milling*.06,0.));
-      rough=clamp(.255+.17*milling,.15,.45);
+      float milling=noiseAt(vec2((objectPos.x+objectPos.z)*.31,(objectPos.y+.14*objectPos.z)*4.8))-.5;
+      vec3 across=normalize(vec3(.012,1.,.14));
+      n=normalize(n+across*(.092*milling));
+      rough=clamp(rough+.21*milling,.15,.48);
     }
     if(type==2){
       gi=mix(gi,lm.rgb,.35);
@@ -2650,6 +2675,7 @@ void main(){
   float vis=background==1?1.:visibility(normalize(N));
   float nv=clamp(dot(n,v),.001,1.);
   float fres=fifth(1.-nv);
+  bool glass=type==7||type==17;
   float coat=type==5?1.:type==13?.62:0.;
   vec3 ray=reflect(-v,n);
   vec3 f0=mix(vec3(.04),base,metal);
@@ -2661,20 +2687,22 @@ void main(){
       vec3 grainAxis=vec3(0.,.064,0.);
       env=.5*env+.25*(radiance(normalize(ray+grainAxis),rough)+radiance(normalize(ray-grainAxis),rough));
     }
-    if(type==7){
+    if(glass){
       // The windshield has a dielectric exterior over a smoked interior.
-      F=mix(vec3(.09,.129,.159),vec3(1),fres);
+      F=mix(type==17?vec3(.064,.095,.122):vec3(.052,.085,.135),vec3(1),fres);
       color=base*(.64+.36*nv);
     }
     color+=env*F*(1.-.38*rough);
-    if(type==7){
+    if(glass){
       float band=exp(-abs(ray.y-.035)*21.);
       color+=vec3(.067,.106,.14)*band;
+      color+=vec3(.032,.061,.091)*smoothstep(.15,.93,ray.y);
     }
     if(coat>0.){
       float film=coat*(.04+.96*fres);
       vec3 lacquer=reflect(-v,normalize(mix(N,n,.23)));
-      color=color*(1.-film)*(1.-film)+radiance(lacquer,.104)*film;
+      // Narrow lacquer reflection over a broader metallic base lobe.
+      color=color*(1.-film)*(1.-film)+radiance(lacquer,.082)*film;
       // Blend unresolved bevels back to a narrow highlight, not a full silhouette outline.
       float curve=min(1.,length(fwidth(N)));
       color+=vec3(.69,.84,1.)*curve*coat*(.1+.65*fres);
@@ -2710,7 +2738,7 @@ void main(){
     color=color*(1.-pool*reflectance)+reflectedLight*reflectance*(1.-.64*rough);
   }
   if(P.y<0.)color*=.28;
-  pixel=vec4(max(vec3(0.),color*occlusion*(type==2?.62:.94)),1.);
+  pixel=vec4(max(vec3(0.),color*occlusion*(type==2?.62:.94)),type==17?mix(.85,1.,fres):1.);
 }`;
       // One instanced quad per puff, flame or streak. Streaks span actual world
       // endpoints, so their foreshortening and reflected depth follow the camera.
@@ -3653,6 +3681,73 @@ void main(){
             box(0, 0.08, 1.192, 0.14, 0.056, 0.06, alloy, 0.016);
           });
       }
+      // One shared static vertex/index store per vehicle. Parts are independent
+      // draw ranges, not copies of the geometry for each view or material.
+      let hq;
+      function uploadCAD(data, spec) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(data, 0, spec.indexOffset), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(data, spec.indexOffset), gl.STATIC_DRAW);
+        const layout = [[3, gl.SHORT, true, 0], [3, gl.BYTE, true, 6],
+          [3, gl.UNSIGNED_BYTE, true, 9], [4, gl.UNSIGNED_BYTE, false, 12]];
+        layout.forEach(([size, type, normalized, offset], i) => {
+          gl.enableVertexAttribArray(i);
+          gl.vertexAttribPointer(i, size, type, normalized, 16, offset);
+        });
+        gl.bindVertexArray(null);
+        return Object.fromEntries(Object.entries(spec.parts).map(([name, part]) => [name, {
+          pivot: part.pivot,
+          draw() {
+            gl.bindVertexArray(vao);
+            gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, part.indexOffset - spec.indexOffset);
+          },
+        }]));
+      }
+      async function loadCAD() {
+        statusGPU.models = 'procedural';
+        if (offline) return;
+        try {
+          const [meta, rover, drone] = await Promise.all(
+            ['models_meta.json', 'rover_hq.bin', 'drone_hq.bin'].map(async (file, i) => {
+              const response = await fetch('assets/' + file, { cache: 'no-store' });
+              if (!response.ok) throw Error(file + ' unavailable');
+              return i ? response.arrayBuffer() : response.json();
+            })
+          );
+          if (meta.version !== 1 || meta.stride !== 16) throw Error('Unsupported CAD format');
+          const wheels = ['FL', 'FR', 'RL', 'RR'], motors = [0, 1, 2, 3];
+          for (const [data, spec, parts] of [
+            [rover, meta.rover, ['body', 'canopy', 'lidar', ...wheels.flatMap(id => ['wheel'+id, 'hub'+id])]],
+            [drone, meta.drone, ['body', ...motors.flatMap(id => ['rotor'+id, 'blur'+id])]],
+          ]) {
+            if (spec.indexOffset !== spec.vertexCount * 16 || data.byteLength !== spec.indexOffset + spec.indexCount * 2 ||
+                !(spec.metersPerUnit > 0)) throw Error('Invalid CAD buffer');
+            let offset = spec.indexOffset;
+            for (const name of parts) {
+              const part = spec.parts[name];
+              if (part.indexOffset !== offset || part.indexCount !== part.triangles * 3 ||
+                  part.pivot.length !== 3 || !part.pivot.every(Number.isFinite)) throw Error('Invalid CAD part ' + name);
+              offset += part.indexCount * 2;
+            }
+            if (offset !== data.byteLength) throw Error('Invalid CAD ranges');
+            if (window.crypto?.subtle) {
+              const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+              const hash = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+              if (hash !== spec.sha256) throw Error('CAD checksum mismatch');
+            }
+          }
+          hq = { rover: uploadCAD(rover, meta.rover), drone: uploadCAD(drone, meta.drone),
+            roverScale: meta.rover.metersPerUnit, droneScale: meta.drone.metersPerUnit, wheels };
+          statusGPU.models = 'baked';
+          statusGPU.triangles = [meta.rover.triangles, meta.drone.triangles];
+          for (const rig of rigs) rig.shadowReady = false;
+        } catch (error) {
+          statusGPU.modelError = error.message;
+        }
+      }
       let models;
       function buildModels() {
         models = {
@@ -3714,11 +3809,8 @@ void main(){
       const cyan = [0.035, 0.67, 1],
         carbon = mat(0.043, 0.056, 0.068, 0.34, 0.58, 0, 13);
       // The plant uses a 0.25 m sphere, not the decorative shield bubble.
-      // Normalize the 0.82 m rotor envelope before applying the visual inset.
-      const visualInset = .78, droneScale = visualInset * .25 / .82;
-      const motorX = 0.424,
-        motorZ = 0.34,
-        bladeRadius = 0.264;
+      const motorX = 0.424, motorZ = 0.34, bladeRadius = 0.264;
+      const droneScale = .25 / hypot(hypot(motorX, motorZ) + bladeRadius, .134);
       function quadrotor(side, dead) {
         const paint = dead ? black : side ? silver : mat(.13, .17, .21, .28, .79, 0, 5);
         const lamp = dead ? rubber : side ? green : warning;
@@ -3881,7 +3973,7 @@ void main(){
         };
       }
       function fly(rig, r, side, dt, t) {
-        const dead = !side && sim.u_hp <= 0;
+        const dead = (side ? sim.s_hp : sim.u_hp) <= 0;
         const speed = hypot(r.vx, r.vy);
         const course = r.heading ?? (speed > 0.24 ? atan2(r.vx, r.vy) : rig.yaw);
         if (rig.snap) {
@@ -3915,19 +4007,32 @@ void main(){
         label.style.top = clamp(((ceilingZ - z) / (ceilingZ - floorZ)) * 100, 0, 100).toFixed(2) + '%';
       }
       function aircraft(rig, side, r, t) {
-        const dead = !side && sim.u_hp <= 0;
+        const dead = (side ? sim.s_hp : sim.u_hp) <= 0;
         local(r.x, rig.altitude, r.y, rig.yaw, rig.pitch, rig.roll, () => {
-          axisX = scale(axisX, droneScale);
-          axisY = scale(axisY, droneScale);
-          axisZ = scale(axisZ, droneScale);
-          instance(rig, aerialKit.hull[dead ? 2 : side], 1);
+          const k = hq?.droneScale ?? droneScale;
+          axisX = scale(axisX, k);
+          axisY = scale(axisY, k);
+          axisZ = scale(axisZ, k);
+          instance(rig, hq?.drone.body ?? aerialKit.hull[dead ? 2 : side], 1);
+          if (hq) {
+            // Keep the last shaft angle when power is lost. The exposure disc
+            // shares the prop transform, so its shader needs no second clock.
+            if (!dead) rig.rotorAngle = (t * 81) % TAU;
+            rotors.forEach(([s, j], i) => {
+              const prop = hq.drone['rotor' + i];
+              local(...prop.pivot, s*j*(rig.rotorAngle || 0) + i*1.3, 0, 0, () => {
+                instance(rig, prop, 1);
+                if (!dead) instance(rig, hq.drone['blur' + i], 1, 1, rig.transparent);
+              });
+            });
+          }
           if (dead) {
             point(rig, pos(0, 0.23, 0), amber, 1.6 + 0.3 * sin(t * 17), 1.6);
             return;
           }
           for (const [s, j] of rotors) {
             local(s * motorX, 0.134, j * motorZ, 0, 0, 0, () => {
-              instance(rig, aerialKit.blades[side][s === j ? 0 : 1], bladeRadius, 1, rig.transparent);
+              if (!hq) instance(rig, aerialKit.blades[side][s === j ? 0 : 1], bladeRadius, 1, rig.transparent);
               if ((t * 1.55 + s * 0.25) % 1 < 0.13) {
                 const led = side ? (j > 0 ? cyan : mint) : j > 0 ? amber : red;
                 cylinder(0, -0.18, 0, 0.042, 0.028, glow(led, 7), 10);
@@ -3953,7 +4058,7 @@ void main(){
       function hunter(rig, o, index, t) {
         const [x, y, r, vx, vy, z, vz] = o,
           type = index % 3 === 1 ? 1 : 0;
-        const color = type ? cyan : amber;
+        const color = type ? cyan : amber, visualInset = .78;
         local(x, z, y, t * (type ? -4 : 4) + index, 0, 0, () => instance(rig, aerialKit.pods[type], r * visualInset));
         point(rig, [x, z - r * 0.72, y], color, 0.57, 1.28);
         annulus(x, y, r * 0.72, 0.012, glow(color, 1.6), 0.014, 24);
@@ -3996,10 +4101,10 @@ void main(){
             if (step < 0.0001) continue;
             distance += step;
             const fade = min(1, distance / 0.65) * (1 - u * u) ** 2;
-            face(last.l, l, h, last.h, mat(0.036, 1.78, 0.83, 0.4, 0, 0.56 * fade, 10));
+            face(last.l, l, h, last.h, mat(0.036, 1.78, 0.83, 0.4, 0, 0.56 * fade, 18));
             if (distance >= nextArrow && u < 0.84) {
               const forward = scale(delta, width / step);
-              const ink = mat(0.72, 2.7, 1.74, 0.4, 0, min(1, 3 * fade), 10);
+              const ink = mat(0.72, 2.7, 1.74, 0.4, 0, min(1, 3 * fade), 18);
               for (const side of [-1, 1]) {
                 const wing = sub(add(p, scale(edge, side)), forward);
                 face(p, wing, sub(wing, scale(forward, 0.42)), sub(p, scale(forward, 0.42)), ink);
@@ -4038,7 +4143,8 @@ void main(){
         rig.yaw += yawRate * dt;
 
         const ease = 1 - exp(-dt * 10);
-        const axle = manual ? steering * 0.49 : atan2(yawRate * 0.52 * gear, max(speed, 0.65));
+        const wheelbase = hq ? hq.rover.wheelFL.pivot[2] * 2 * hq.roverScale : .52;
+        const axle = manual ? steering * 0.49 : atan2(yawRate * wheelbase * gear, max(speed, 0.65));
         rig.steer += (clamp(axle, -0.5, 0.5) - rig.steer) * ease;
         rig.spin = (rig.spin + longitudinal * dt / (0.223 * visualScale)) % TAU;
         const acceleration = (speed - rig.previousSpeed) / max(0.001, dt);
@@ -4048,23 +4154,38 @@ void main(){
         rig.flare += ((r.clamped ? 1 : 0) - rig.flare) * ease;
       }
       function rover(rig, r, side, t) {
-        const k = visualScale;
+        const k = hq?.roverScale ?? visualScale;
         local(r.x, 0, r.y, rig.yaw, 0, 0, () => {
           // Suspend the body around axle height; tires stay in contact with the deck.
           local(0, 0.223 * k, 0, 0, rig.pitch, rig.roll, () => {
             local(0, -0.223 * k, 0, 0, 0, 0, () => {
-              const wreck = !side && sim.u_hp <= 0;
-              instance(rig, wreck ? models.wreck : models.rovers[side], k);
+              const wreck = (side ? sim.s_hp : sim.u_hp) <= 0;
+              instance(rig, hq?.rover.body ?? (wreck ? models.wreck : models.rovers[side]), k);
+              if (hq) {
+                instance(rig, hq.rover.canopy, k, k, rig.transparent);
+                local(...scale(hq.rover.lidar.pivot, k), wreck ? 0 : t * 5, 0, 0, () => instance(rig, hq.rover.lidar, k));
+              } else if (!wreck) {
+                local(0, 0.715 * k, 0, t * 5, 0, 0, () => instance(rig, models.sensors[side], k));
+              }
               if (wreck) return;
-              local(0, 0.715 * k, 0, t * 5, 0, 0, () => instance(rig, models.sensors[side], k));
-              for (const s of [-1, 1]) point(rig, pos(s * 0.24 * k, 0.34 * k, 0.85 * k), white, 0.29, 1.16);
+              for (const s of [-1, 1]) point(rig, pos(s * 0.24 * k, 0.31 * k, 0.99 * k), white, 0.24, 1.16);
               point(rig, pos(0, 0.24 * k, -0.811 * k), red, 0.16, 0.72);
             });
           });
-          for (const s of [-1, 1])
-            for (const end of [-1, 1])
-              local(s * 0.448 * k, 0.223 * k, end * 0.418 * k, end > 0 ? rig.steer : 0,
-                rig.spin, (-s * PI) / 2, () => instance(rig, models.wheels, k));
+          if (hq) {
+            for (const id of hq.wheels) {
+              const wheel = hq.rover['wheel' + id];
+              local(...scale(wheel.pivot, k), id[0] === 'F' ? rig.steer : 0, 0, 0, () => {
+                instance(rig, hq.rover['hub' + id], k);
+                local(0, 0, 0, 0, rig.spin, 0, () => instance(rig, wheel, k));
+              });
+            }
+          } else {
+            for (const s of [-1, 1])
+              for (const end of [-1, 1])
+                local(s * 0.448 * k, 0.223 * k, end * 0.418 * k, end > 0 ? rig.steer : 0,
+                  rig.spin, (-s * PI) / 2, () => instance(rig, models.wheels, k));
+          }
           const hp = side ? sim.s_hp : sim.u_hp;
           if (hp < 35)
             point(rig, pos(0, 0.46, 0.33), amber, (1 - hp / 35) * (1.45 + 0.27 * sin(t * 17)), 1.1);
@@ -4351,8 +4472,8 @@ void main(){
         rig.lightCount = 0;
         batch = rig.body;
         batch.length = 0;
+        rig.transparent.length = 0;
         if (sim.veh) {
-          rig.transparent.length = 0;
           aircraft(rig, side, r, t);
           pose.obs.forEach((o,i) => hunter(rig,o,i,t));
         } else rover(rig, r, side, t);
@@ -4767,6 +4888,12 @@ void main(){
           lift = ((top + bottom) * dist + far - near) / 2;
         } else if (camera === 'ORBIT') {
           ({ yaw, pitch, distance: dist } = orbit);
+          // Optical close-up: stay outside the shield and the near clipping plane.
+          const zoom = min(1, max(sim.veh ? .34 : .89, dist) / 2.1);
+          dist = max(2.1, dist);
+          lens[0] *= zoom;
+          lens[1] *= zoom;
+          if (!sim.veh) center[1] -= .31 * clamp((3 - dist) / .9, 0, 1);
         } else {
           const desired = rig.yaw + PI + chaseOffset.yaw;
           const tilt = (sim.veh ? 0.33 : 0.285) + chaseOffset.pitch;
@@ -4780,7 +4907,7 @@ void main(){
           const follow = rig.follow, rate = 4.2, lead = 2 / rate;
           yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rate, dt);
           pitch = spring(follow.pitch, tilt, rate, dt);
-          const vz = !side && sim.u_hp <= 0 ? 0 : r.vz;
+          const vz = (side ? sim.s_hp : sim.u_hp) <= 0 ? 0 : r.vz;
           const drift = [
             spring(follow.x, r.x + r.vx * lead, rate, dt) - center[0],
             sim.veh ? spring(follow.height, center[1] + vz * lead, rate, dt) - center[1] : 0,
@@ -4863,6 +4990,7 @@ void main(){
         pbr.bind('envIBL', 6, envIBL);
         pbr.float('storm', sim.cond * (sim.veh ? .42 : .5));
         pbr.matrix('lightVP', lightVP);
+        pbr.int('vehicleState', (side ? sim.s_hp : sim.u_hp) <= 0 ? 2 : 1 - side);
         pbr.int('weather', sim.veh ? 0 : sim.cond);
         pbr.float('flightHeight', sim.veh ? rig.altitude : 0);
         pbr.float('clockTime', t);
@@ -4942,15 +5070,17 @@ void main(){
             gl.disable(gl.CULL_FACE);
             // Depth test against solids, never write depth for the 0.50 m grid or shell.
             if (!reflect) aerialKit.planes.draw();
-            rig.fx.draw();
+          }
+          rig.fx.draw();
+          if (sim.veh || rig.transparent.length) {
             for (const { mesh, model } of rig.transparent) {
-              if (mesh === aerialKit.bubble) gl.enable(gl.CULL_FACE);
+              if (sim.veh && mesh === aerialKit.bubble) gl.enable(gl.CULL_FACE);
               pbr.matrix('model', model);
               mesh.draw();
             }
             gl.enable(gl.CULL_FACE);
             pbr.matrix('model', identity);
-          } else rig.fx.draw();
+          }
           if (!sim.veh && side) {
             pbr.matrix(
               'model',
@@ -5076,6 +5206,7 @@ void main(){
         envIBL = uploadEnvironment(new Float32Array([.042,.048,.055,1,.34,.45,.62,1]), [1, 2]);
         statusGPU.gi = 'procedural';
         loadGI();
+        loadCAD();
         buildBay();
         buildModels();
         initSprites();
@@ -5355,7 +5486,7 @@ void main(){
       canvas.onwheel = (e) => {
         if (camera !== 'ORBIT') return;
         e.preventDefault();
-        orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), 2.1, 80);
+        orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), sim.veh ? .34 : .89, 80);
       };
       const tour = [
         [0, '8-Obs Swarm · Compare both trajectories', 0, 0, 0],

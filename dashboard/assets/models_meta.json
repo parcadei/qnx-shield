@@ -1,0 +1,43 @@
+{
+  "version": 1, "endian": "little", "stride": 16,
+  "attributes": [
+    {"name":"position","offset":0,"format":"snorm16x3"},
+    {"name":"normal","offset":6,"format":"snorm8x3"},
+    {"name":"linearRGB","offset":9,"format":"unorm8x3"},
+    {"name":"surface","offset":12,"format":"uint8x4","decode":"roughness / 255, metallic / 255, emission / 32, shaderType - 32"}
+  ],
+  "indices": "uint16, absolute vertex indices, CCW triangles",
+  "offsets": "absolute bytes; vertices are local to part pivot in model units, +Y up +Z forward",
+  "rover": {
+    "file": "rover_hq.bin", "sha256": "8e482cbbf8cd45dbf64a7fd8311b96868404159d2c52e7218ebc60974f84d2f7",
+    "metersPerUnit": 0.62, "vertexCount": 18008, "indexOffset": 288128, "indexCount": 41604, "triangles": 13868,
+    "parts": {
+      "body": {"pivot": [0, 0, 0], "vertexOffset": 0, "indexOffset": 288128, "indexCount": 15300, "triangles": 5100},
+      "canopy": {"pivot": [0, 0, 0], "vertexOffset": 106336, "indexOffset": 318728, "indexCount": 336, "triangles": 112},
+      "lidar": {"pivot": [0, 0.616, 0.035], "vertexOffset": 108128, "indexOffset": 319400, "indexCount": 1152, "triangles": 384},
+      "wheelFL": {"pivot": [0.426, 0.223, 0.565], "vertexOffset": 115840, "indexOffset": 321704, "indexCount": 5268, "triangles": 1756},
+      "hubFL": {"pivot": [0.426, 0.223, 0.565], "vertexOffset": 154080, "indexOffset": 332240, "indexCount": 936, "triangles": 312},
+      "wheelFR": {"pivot": [-0.426, 0.223, 0.565], "vertexOffset": 158912, "indexOffset": 334112, "indexCount": 5268, "triangles": 1756},
+      "hubFR": {"pivot": [-0.426, 0.223, 0.565], "vertexOffset": 197152, "indexOffset": 344648, "indexCount": 936, "triangles": 312},
+      "wheelRL": {"pivot": [0.426, 0.223, -0.565], "vertexOffset": 201984, "indexOffset": 346520, "indexCount": 5268, "triangles": 1756},
+      "hubRL": {"pivot": [0.426, 0.223, -0.565], "vertexOffset": 240224, "indexOffset": 357056, "indexCount": 936, "triangles": 312},
+      "wheelRR": {"pivot": [-0.426, 0.223, -0.565], "vertexOffset": 245056, "indexOffset": 358928, "indexCount": 5268, "triangles": 1756},
+      "hubRR": {"pivot": [-0.426, 0.223, -0.565], "vertexOffset": 283296, "indexOffset": 369464, "indexCount": 936, "triangles": 312}
+    }
+  },
+  "drone": {
+    "file": "drone_hq.bin", "sha256": "051a76cc38c6930c224786dd4534b2a6d4955544ff29e9bf76d39287dd772334",
+    "metersPerUnit": 0.305335257671, "vertexCount": 14806, "indexOffset": 236896, "indexCount": 34896, "triangles": 11632,
+    "parts": {
+      "body": {"pivot": [0, 0, 0], "vertexOffset": 0, "indexOffset": 236896, "indexCount": 26928, "triangles": 8976},
+      "rotor0": {"pivot": [-0.424, 0.134, -0.34], "vertexOffset": 169824, "indexOffset": 290752, "indexCount": 1608, "triangles": 536},
+      "blur0": {"pivot": [-0.424, 0.134, -0.34], "vertexOffset": 184480, "indexOffset": 293968, "indexCount": 384, "triangles": 128},
+      "rotor1": {"pivot": [0.424, 0.134, -0.34], "vertexOffset": 186528, "indexOffset": 294736, "indexCount": 1608, "triangles": 536},
+      "blur1": {"pivot": [0.424, 0.134, -0.34], "vertexOffset": 201312, "indexOffset": 297952, "indexCount": 384, "triangles": 128},
+      "rotor2": {"pivot": [-0.424, 0.134, 0.34], "vertexOffset": 203360, "indexOffset": 298720, "indexCount": 1608, "triangles": 536},
+      "blur2": {"pivot": [-0.424, 0.134, 0.34], "vertexOffset": 218144, "indexOffset": 301936, "indexCount": 384, "triangles": 128},
+      "rotor3": {"pivot": [0.424, 0.134, 0.34], "vertexOffset": 220192, "indexOffset": 302704, "indexCount": 1608, "triangles": 536},
+      "blur3": {"pivot": [0.424, 0.134, 0.34], "vertexOffset": 234848, "indexOffset": 305920, "indexCount": 384, "triangles": 128}
+    }
+  }
+}
