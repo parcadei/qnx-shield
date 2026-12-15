@@ -569,11 +569,14 @@
         font-size: 12px;
       }
       #vector {
-        left: 75%;
-        bottom: 25%;
-        color: #ff9a90;
-        background: #32181bea;
-        border-radius: 6px;
+        bottom: max(22%, calc(var(--gap) + 132px));
+        padding: 7px 13px;
+        color: var(--mint);
+        background: #0a1d20e8;
+        border: 1px solid #89fdd864;
+        border-radius: 99px;
+        letter-spacing: .1em;
+        white-space: nowrap;
         font: 700 11px var(--mono);
         pointer-events: none;
       }
@@ -1135,7 +1138,7 @@
       <ul class="summary"></ul>
       <button id="inspect">Inspect Receipts<span data-icon="arrow"></span></button>
     </aside>
-    <div id="vector" hidden>USER COMMAND</div>
+    <div id="vector" role="status" hidden>MANUAL CONTROL</div>
     <div id="notice" role="status" class="glass" hidden></div>
     <div id="caption" class="glass" hidden><small></small><span></span><button id="stop">Stop</button></div>
     <footer id="dock" class="glass">
@@ -1200,6 +1203,9 @@
       const PI = Math.PI,
         TAU = 2 * PI,
         { sin, cos, abs, hypot, sqrt, atan2, exp, min, max } = Math;
+      // World axes match the bake: telemetry (x,y) maps to (X,Z), with +Y up.
+      const bay = { width: 24, height: 7, depth: 16 },
+        halfX = bay.width / 2, halfZ = bay.depth / 2;
       const cameras = ['ISO', 'CHASE', 'ORBIT'],
         conditions = ['DRY', 'WET/ICE', 'STORM'],
         missions = ['8-Obs Swarm', 'Pincer', 'Pop-Out', '3-Pursuer', 'Billiard', 'Chatter'];
@@ -1210,7 +1216,7 @@
       const views = ['SPLIT', 'SHIELD', 'UNFILTERED'];
       let viewport = 0,
         sides = [0, 1],
-        camera = 'ISO',
+        camera = 'CHASE',
         orbit = { yaw: 0.38, pitch: 0.52, distance: 6 },
         drive = [0, 0],
         lastPacket = -Infinity,
@@ -1307,7 +1313,7 @@
         command({ scenario: i });
       });
       buttons('#weather', conditions, setCond, ['sun', 'wet', 'storm']);
-      setCamera(0);
+      setCamera(camera);
       for (const [id, title] of [
         ['raw', 'UNFILTERED AI'],
         ['protected', 'QNX-SHIELD · QNX 8.0'],
@@ -1617,7 +1623,7 @@
         const view = rigs[0].camera;
         const delta = view && sub([x, 0.25, z], view.eye);
         const pan =
-          crate && view ? [dot(delta, view.right), dot(delta, view.up), -dot(delta, view.forward)] : x / 5;
+          crate && view ? [dot(delta, view.right), dot(delta, view.up), -dot(delta, view.forward)] : x / halfX;
         const v = clamp(0.25 + power * 0.12, 0.25, 0.9);
         tone(crate ? 95 : 175, 32, v, crate ? 0.8 : 0.4, 'sine', 0, pan);
         tone(crate ? 1400 : 4800, 110, v * 0.85, 0.46, 'noise', 0, pan);
@@ -1627,6 +1633,7 @@
       // Stream ingestion and event edges. Repeated SSE snapshots are not new impacts.
       const rings = [],
         sparks = [],
+        smoke = [],
         historyUS = [];
       let shake = 0,
         prevBounce = '',
@@ -1639,7 +1646,7 @@
         rings.push({ side, x, z, age: 0, size, crate });
         for (let i = 0; i < 20 * size && sparks.length < 280; i++) {
           const a = Math.random() * TAU,
-            s = (1 + Math.random() * 2) * size;
+            s = (1.6 + Math.random() * 2.9) * size;
           sparks.push({
             side,
             x,
@@ -1647,8 +1654,8 @@
             y: 0.14,
             vx: s * cos(a),
             vz: s * sin(a),
-            vy: 1 + Math.random() * 3.3,
-            life: 0.34 + Math.random() * 0.62,
+            vy: 0.8 + Math.random() * 2.85,
+            life: 0.72 + Math.random() * 0.57,
           });
         }
       }
@@ -1699,6 +1706,7 @@
       }
       function connection() {
         fresh = performance.now() - lastPacket < 2500;
+        $('#vector').hidden = !fresh || sim.manual !== 1;
         $('#live').classList.toggle('live', fresh);
         $('#live span').textContent = fresh
           ? sim.qnx === 0
@@ -1722,7 +1730,7 @@
         return {
           x: num(d.x ?? d[0]),
           y: num(d.y ?? d[1]),
-          z: clamp(num(d.z ?? d[2], 4.5), 0, 4.5),
+          z: clamp(num(d.z ?? d[2], 5.5), 0, bay.height),
           vx: legacy && d[4] > 0.02 ? num((d[5] - d[0]) / d[4]) : num(d.vx, null),
           vy: legacy && d[4] > 0.02 ? num((d[6] - d[1]) / d[4]) : num(d.vy, null),
           vz: legacy ? (d[4] > 0.02 ? num(4.905 * d[4] - d[2] / d[4]) : 0) : num(d.vz ?? d[3], null),
@@ -1744,7 +1752,7 @@
           !prev || state.scen !== prev.scen || state.seq < prev.seq || state.t < prev.t || now - prev.arrival > 250;
         if (reset) {
           for (const list of Object.values(tracks)) list.length = 0;
-          sparks.length = rings.length = 0;
+          smoke.length = sparks.length = rings.length = 0;
           shake = 0;
         }
         // Bridge time removes SSE jitter. Track clock drift without moving
@@ -1816,7 +1824,7 @@
           if (b.ax != null) pose.ax = lerp(num(a.ax), b.ax, f) * decay;
           if (b.ay != null) pose.ay = lerp(num(a.ay), b.ay, f) * decay;
           if (b.z != null) {
-            pose.z = clamp(lerp(a.z, b.z, f) + b.vz * lead, 0, 4.5);
+            pose.z = clamp(lerp(a.z, b.z, f) + b.vz * lead, 0, bay.height);
             pose.tx = lerp(a.tx, b.tx, f);
             pose.ty = lerp(a.ty, b.ty, f);
           }
@@ -1935,7 +1943,7 @@
           humGain.gain.setTargetAtTime(s.clamped ? 0.084 : 0.012, audio.currentTime, 0.06);
         }
         if (first) logEvent('Telemetry connected', 'var(--mint)');
-        if (!fresh || old.qnx !== sim.qnx) connection();
+        if (!fresh || old.qnx !== sim.qnx || old.manual !== sim.manual) connection();
         updateChart(stats);
         if (
           first ||
@@ -2001,7 +2009,9 @@ out vec4 pixel;
 uniform vec3 eye;
 uniform mat4 lightVP;
 uniform highp sampler2DShadow shadowMap;
-uniform sampler2D lightmap,mirror,grain;
+uniform sampler2D lightmap,mirror,grain,floorPBR;
+const vec3 baySize=vec3(${bay.width}.,${bay.height}.,${bay.depth}.);
+const vec3 lightDir=normalize(vec3(-2.4,7.,-1.8));
 uniform sampler3D probeGrid;
 uniform vec2 resolution;
 uniform vec4 points[28];
@@ -2012,10 +2022,14 @@ uniform vec4 roverPose;
 const float PI=3.14159265;
 const vec2 poisson[9]=vec2[9](vec2(0),vec2(.52,.19),vec2(-.32,.6),vec2(-.8,-.38),vec2(.12,-.74),vec2(.82,-.55),vec2(-.95,.26),vec2(.45,.96),vec2(-.4,-.96));
 float visibility(vec3 n){
-  vec3 q=(lightVP*vec4(P+n*.008,1.)).xyz*.5+.5;
+  // Offset along the geometric normal, not the brushed micro-normal.
+  float slope=1.-clamp(dot(n,lightDir),0.,1.);
+  vec3 q=(lightVP*vec4(P+n*(.03+.018*slope),1.)).xyz*.5+.5;
   if(any(greaterThan(abs(q-.5),vec3(.5))))return 1.;
+  vec2 texel=1./vec2(textureSize(shadowMap,0));
+  float ref=q.z-(.00036+.0017*slope);
   float sum=0.;
-  for(int i=1;i<=4;i++)sum+=texture(shadowMap,vec3(q.xy+poisson[i]*2.25/1024.,q.z-.0011));
+  for(int i=1;i<=4;i++)sum+=texture(shadowMap,vec3(q.xy+poisson[i]*1.45*texel,ref));
   return .11+.2225*sum;
 }
 vec3 brdf(vec3 n,vec3 l,vec3 v,vec3 albedo,float metal,float rough){
@@ -2045,8 +2059,9 @@ void main(){
   if(type==3){
     float rim=pow(1.-abs(dot(n,v)),2.35);
     float hex=hexGrid(vec2(atan(n.x,n.z)*4.45634,asin(clamp(n.y,-1.,1.))*4.46));
-    float shimmer=.5+.5*sin(n.x*9.+n.z*7.+clockTime*3.);
-    float pulse=exp(-abs(n.y-fract(clockTime*.35))*58.);
+    float shimmer=.5+.5*sin(n.x*5.+n.z*4.+clockTime*1.7);
+    float wave=fract(clockTime*.24)*1.4-.2;
+    float pulse=exp(-abs(n.y-wave)*24.);
     float alpha=.02+.48*rim+.067*hex*(1.-smoothstep(.68,1.,n.y))+.072*pulse+.032*flare;
     pixel=vec4(C*(.53+rim*(1.42+.52*shimmer)+pulse+flare*.55)+vec3(.44*rim),min(.88,alpha));return;
   }
@@ -2057,17 +2072,12 @@ void main(){
     vec3 plasma=mix(C,vec3(1.),.36*core*core);
     pixel=vec4(plasma*(.56+core*1.88+.26*bands+.83*pow(1.-facing,3.)),1.);return;
   }
-  if(type==4){pixel=vec4(C,emission);return;}
   if(type==10){
-    if(abs(P.x)>4.8||abs(P.z)>3.3)discard;
+    if(any(greaterThan(abs(P.xz),baySize.xz*.5)))discard;
     pixel=vec4(C,emission);return;
   }
-  if(type==8){
-    float fade=smoothstep(.02,.95,dot(n,v));
-    pixel=vec4(C,emission*fade);return;
-  }
   if(emission>0.){pixel=vec4(C*emission,1.);return;}
-  vec3 grid=clamp(P/vec3(9.6,5.,6.6)+vec3(.5,0,.5),.001,.999);
+  vec3 grid=P/baySize+vec3(.5,0,.5);
   vec4 probes=texture(probeGrid,grid);
   vec4 lm=texture(lightmap,grid.xz);
   vec3 gi=probes.rgb*(.45+.55*probes.a);
@@ -2076,30 +2086,36 @@ void main(){
   bool wet=weather==1;
   if(type==1){
     vec2 p=P.xz;
-    vec2 local=abs(fract(p/.8+.5)-.5)*.8;
-    vec2 edges=.4-local;
+    // Full-domain panels, with a second, tiled octave of the same brushed grain.
+    vec4 panel=texture(floorPBR,grid.xz);
+    vec4 micro=texture(floorPBR,grid.xz*12.);
+    vec2 xy=panel.rg*2.-1.;
+    float grainMask=1.-smoothstep(.02,.35,micro.a);
+    xy+=(micro.rg*2.-1.)*.24*grainMask;
+    xy*=wet?.17:.33;
+    n=vec3(xy.x,sqrt(max(.001,1.-dot(xy,xy))),xy.y);
+    vec2 edges=abs(fract(grid.xz*16.+.5)-.5)*vec2(1.5,1.);
     float joint=min(edges.x,edges.y);
-    float aa=clamp(fwidth(joint),.001,.014);
-    float roughNoise=noiseAt(p*.12)*.55+noiseAt(p*.84)*.47+noiseAt(p*vec2(.14,2.))*.48-.75;
-    wear=noiseAt(p*.037)*.55+noiseAt(p*.106)*.45;
-    float slab=noiseAt((floor(p/.8+.5)+.5)/256.);
-    base*=.72+.26*slab+.28*roughNoise+wear*.2;
-    base+=vec3(.05)*smoothstep(.82,.99,noiseAt(p*vec2(.048,1.6)));
-    rough=clamp((wet?.245:.495)+roughNoise*.14+(wear-.5)*.14,.13,.66);
-    n=normalize(vec3(roughNoise*.011,1.,(wear-.5)*.022));
+    float aa=clamp(fwidth(joint),.001,.035);
+    wear=panel.a;
+    float roughNoise=(micro.b-.53)*grainMask;
+    base*=clamp(1.+roughNoise*.64+(panel.b-.53)*.46-wear*.65,.34,1.35);
+    rough=clamp(panel.b*(wet?.43:.9)+roughNoise*.19,.13,.78);
+    metal=mix(metal,.24,wear);
     float seam=smoothstep(.002,.004+aa,joint);
     occlusion*=.21+.79*seam;
     base+=.049*(1.-smoothstep(.002,.004+aa,abs(joint-.009)));
     float bolt=length(edges-.041);
     base*=.36+.64*smoothstep(.009,.013+aa,bolt);
     if(bolt>.012&&bolt<.017)base+=.065;
-    float border=min(4.8-abs(p.x),3.3-abs(p.y));
-    float along=4.8-abs(p.x)<3.3-abs(p.y)?p.y:p.x;
+    vec2 margin=baySize.xz*.5-abs(p);
+    float border=min(margin.x,margin.y)-.2;
+    float along=margin.x<margin.y?p.y:p.x;
     if((border>.32&&border<.365)||(border>.42&&border<.55&&fract((along+border)*4.)<.5)){
       base=mix(base,vec3(.65,.34,.054),clamp(.58+roughNoise,0.,1.));metal=.23;
     }
     if(abs(border-.68)<.012&&fract(along*1.65)<.55)base+=vec3(.34,.37,.38);
-    vec2 mark=abs(mod(p+1.2,2.4)-1.2);
+    vec2 mark=abs(mod(p,vec2(3.,2.))-vec2(1.5,1.));
     if(min(mark.x,mark.y)<.009&&max(mark.x,mark.y)<.078)base+=vec3(.16);
     if(wet)base*=vec3(.57,.94,1.4);
     gi=lm.rgb;occlusion*=lm.a*.72+.28;
@@ -2119,7 +2135,7 @@ void main(){
       float grainX=noiseAt(vec2(local.x*1.45+P.y*.92,local.y*.065))-.5;
       float grainY=noiseAt(vec2(local.y*.2,P.y*1.81))-.5;
       vec3 tangent=vec3(roverPose.z,0.,-roverPose.w);
-      n=normalize(n+.063*(tangent*grainX+vec3(0.,grainY,0.)));
+      n=normalize(n+.027*(tangent*grainX+vec3(0.,grainY,0.)));
       rough=clamp(rough+grainX*.095+grainY*.055,.17,.48);
       base*=1.+.07*grainX;
     }
@@ -2129,20 +2145,21 @@ void main(){
       occlusion*=.55+.45*smoothstep(0.,.32,P.y);
     }
   }
-  float vis=background==1?1.:visibility(n);
-  vec3 L=normalize(vec3(-2.4,7.,-1.8));
+  float vis=background==1?1.:visibility(normalize(N));
+  vec3 L=lightDir;
   vec3 color=gi*base*(.185+.15*n.y)*(1.-metal*.28);
   if(type==5||type==7||type==9){
     vec3 ray=reflect(-v,n);
     float sky=smoothstep(-.12,.62,ray.y);
-    float strip=smoothstep(.915,.999,abs(sin(6.*ray.y+ray.x*1.42)));
+    // Broad overhead softbox response instead of hard, repeated grazing bands.
+    float strip=exp(-10.*pow(abs(ray.y-.78+.12*ray.x),2.));
     vec3 env=mix(vec3(.024,.035,.048),vec3(.25,.345,.42),sky);
-    env+=vec3(.96,1.13,1.25)*strip*sky*.76;
+    env+=vec3(.96,1.13,1.25)*strip*sky*.48;
     color+=env*(type==7?vec3(.082,.14,.16):base*(1.-rough*.74));
   }
-  float cone=1.-smoothstep(.28,1.,length((P.xz-vec2(0.,-.65))/vec2(5.6,4.3)));
+  float cone=1.-smoothstep(.28,1.,length((P.xz-vec2(0.,-.65))/baySize.xz*.56));
   color+=brdf(n,L,v,base,metal,rough)*vec3(2.15,2.46,2.68)*vis*(.27+cone*.55);
-  vec3 toLamp=vec3(sign(P.x)*2.05,4.45,-.9)-P;
+  vec3 toLamp=vec3(sign(P.x)*5.5,6.,-1.8)-P;
   vec3 spotAxis=normalize(vec3(.11*sign(P.x),1.,0.));
   float spot=smoothstep(.93,.992,dot(normalize(toLamp),spotAxis));
   color+=brdf(n,normalize(toLamp),v,base,metal,rough)*vec3(1.12,1.28,1.56)*spot*vis;
@@ -2161,16 +2178,98 @@ void main(){
     }
   }
   if(type==1){
-    vec2 uv=gl_FragCoord.xy/resolution+n.xz*(wet?.12:.32);
+    vec2 uv=gl_FragCoord.xy/resolution+n.xz*(wet?.095:.135);
     vec2 spread=(vec2(.003,.009)*rough*rough*4.+.0004);
     vec3 reflection=texture(mirror,uv).rgb*.36;
     for(int j=1;j<=4;j++)reflection+=texture(mirror,uv+poisson[j]*spread).rgb*.16;
     float neutral=min(reflection.r,min(reflection.g,reflection.b));
     reflection*=1.-.64*smoothstep(.26,1.2,neutral);
-    color+=min(reflection,vec3(2.88))*(wet?.39:.19)*(.72+fres*2.+wear*.5)*(.65+vis*.35);
+    color+=min(reflection,vec3(2.88))*(wet?.39:.19)*(.92+fres*2.)*(1.-wear*.6)*(.65+vis*.35);
   }
   if(P.y<0.)color*=.28;
   pixel=vec4(max(vec3(0.),color*occlusion*(type==1?.6:(type==2?.56:.9))),1.);
+}`;
+      // One instanced quad per puff, flame or streak. Streaks span actual world
+      // endpoints, so their foreshortening and reflected depth follow the camera.
+      const particleVS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 center;
+layout(location=1) in vec3 tail;
+layout(location=2) in vec4 shape;
+layout(location=3) in vec2 phase;
+uniform mat4 vp;
+uniform vec3 rightDir,upDir;
+uniform float pixelSize;
+out vec2 uv;
+flat out vec4 params;
+void main(){
+  uv=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
+  params=vec4(shape.zw,phase);
+  vec3 p=center;
+  if(shape.z<1.5){
+    p+=rightDir*(uv.x*shape.x)+upDir*(uv.y*shape.y);
+    if(shape.z>.5)p+=(tail-center)*(.5+.5*uv.y);
+  }else{
+    vec3 tangent=center-tail;
+    vec2 d=vec2(dot(tangent,rightDir),dot(tangent,upDir));
+    vec2 n=vec2(-d.y,d.x)/max(.00001,length(d));
+    p=mix(tail,center,uv.y*.5+.5);
+    float width=max(shape.x,pixelSize*(vp*vec4(p,1.)).w);
+    p+=(rightDir*n.x+upDir*n.y)*uv.x*width;
+  }
+  gl_Position=vp*vec4(p,1.);
+}`;
+      const particleFS = `#version 300 es
+precision highp float;
+in vec2 uv;
+flat in vec4 params;
+uniform sampler2D grain;
+out vec4 pixel;
+float noise(vec2 p){
+  vec2 f=fract(p);
+  return textureLod(grain,(floor(p)+f*f*(3.-2.*f)+.5)/256.,0.).r;
+}
+float fbm(vec2 p){
+  float sum=0., gain=.54;
+  for(int i=0;i<4;++i){
+    sum+=noise(p)*gain;
+    p=mat2(1.61,1.23,-1.23,1.61)*p+13.1;
+    gain*=.5;
+  }
+  return sum;
+}
+void main(){
+  float kind=params.x,alpha=params.y,age=params.z,seed=params.w;
+  if(kind>1.5){
+    float hot=exp(-uv.x*uv.x*6.)*(1.-smoothstep(.64,1.,abs(uv.y)));
+    if(kind>2.5)pixel=vec4(.45,.68,.93,alpha*hot);
+    else pixel=vec4(mix(vec3(4.,.45,.012),vec3(10.,5.,1.),hot),alpha*hot*(.62+.38*uv.y));
+    return;
+  }
+  vec2 p=uv;
+  float h=uv.y*.5+.5;
+  if(kind<.5){
+    // Slice a turbulent density field through expanding, overlapping smoke volumes.
+    vec2 q=p*2.35+vec2(seed,-age*1.9);
+    float flow=fbm(q+vec2(age,seed));
+    float billow=fbm(q*1.7+flow*2.);
+    float radius=1.-dot(p,p);
+    float density=smoothstep(.0,.46,radius+flow*.86-.58)*smoothstep(.24,.72,billow);
+    float chord=2.*sqrt(max(radius,0.));
+    vec3 soot=mix(vec3(.004,.006,.01),vec3(.12,.14,.17),flow*h*billow);
+    soot+=vec3(.19,.039,.006)*max(0.,1.-age*5.)*(1.-h);
+    pixel=vec4(soot,1.-exp(-alpha*density*chord));
+  }else{
+    vec2 q=p*vec2(2.1,1.35)+vec2(seed,-age*3.7);
+    float curl=fbm(q);
+    p.x+=(curl-.5)*2.1*h+.21*sin(seed+age*7.-4.*h)*h;
+    float flame=fbm(q*1.7+curl);
+    float core=1.-length(vec2(p.x*(1.05+h*1.9),p.y+.19))+(flame-.5)*.94;
+    float opacity=smoothstep(.02,.35,core)*smoothstep(0.,.15,h)*(1.-smoothstep(.72,1.,h));
+    vec3 heat=mix(vec3(2.,.07,.002),vec3(5.,1.1,.012),smoothstep(.18,.82,core));
+    heat+=vec3(2.,2.1,.48)*smoothstep(.78,1.16,core);
+    pixel=vec4(heat,alpha*opacity*(1.-smoothstep(.8,1.,abs(uv.x))));
+  }
 }`;
       const quadVS = `#version 300 es
 precision highp float;
@@ -2190,7 +2289,7 @@ uniform vec2 lens;
 uniform int weather,dropCount,side;
 uniform vec3 beams[16];
 uniform float clockTime;
-float depth(vec2 p){return 9.6/(96.-texture(depths,p).r*95.9);}
+float depth(vec2 p){return (.1*96.)/(96.-texture(depths,p).r*95.9);}
 vec3 ray(vec2 p){return forward+rightDir*(p.x*2.-1.)*lens.x+upDir*(p.y*2.-1.)*lens.y;}
 vec3 positionAt(vec2 p){return eye+ray(p)*depth(p);}
 void main(){
@@ -2214,18 +2313,18 @@ void main(){
   // space jitter breaks up banding without temporal sparkle on a static view.
   float start=0., finish=z;
   if(abs(dir.y)>.0001){
-    float a=-eye.y/dir.y, b=(4.85-eye.y)/dir.y;
+    float a=-eye.y/dir.y, b=(7.-eye.y)/dir.y;
     start=max(0.,min(a,b));
     finish=min(z,max(a,b));
   }
   float distanceM=max(0.,finish-start),stepLen=distanceM/12.;
   for(int i=0;i<12;i++){
     vec3 sampleP=eye+dir*(start+(float(i)+seed)*stepLen);
-    if(sampleP.y<0.||sampleP.y>4.85)continue;
+    if(sampleP.y<0.||sampleP.y>7.)continue;
     vec2 q=sampleP.xz;
-    float radius=.13+.235*(4.85-sampleP.y);
-    vec2 d=abs(q-vec2(.0,-.9))-vec2(2.05,.0);
-    d.x+=.11*(4.85-sampleP.y);
+    float radius=.13+.235*(7.-sampleP.y);
+    vec2 d=abs(q-vec2(.0,-1.8))-vec2(5.5,.0);
+    d.x+=.11*(7.-sampleP.y);
     float spot=1.-smoothstep(.0,radius,length(d));
     scatter+=vec3(.62,.81,1.)*spot*stepLen*(weather==2?.14:.07);
   }
@@ -2244,10 +2343,10 @@ void main(){
     vec3 span=max(vec3(0.),min(vec3(finish),mid+halfChord)-max(vec3(start),mid-halfChord));
     float beam=dot(span,vec3(.074,.25,3.7));
     float h=eye.y+dir.y*clamp(mid,start,finish);
-    beam*=1.-.72*smoothstep(2.6,4.85,h);
+    beam*=1.-.72*smoothstep(2.6,7.,h);
     scatter+=(side==0?vec3(2.4,.058,.028):vec3(2.,.85,.05))*beam*(.93+.07*sin(clockTime*9.));
   }
-  float fog=1.-exp(-max(0.,distanceM-2.)*(weather==2?.116:.007));
+  float fog=1.-exp(-max(0.,distanceM-2.)*(weather==2?.061:.005));
   scatter+=vec3(.077,.127,.194)*fog;
   pixel=vec4(scatter,clamp(1.-ao*.18,.38,1.)*(1.-fog*.83));
 }`;
@@ -2327,8 +2426,7 @@ void main(){
         mint = [0.038, 1, 0.42],
         amber = [1, 0.29, 0.012],
         white = [0.69, 0.84, 1];
-      const glow = (color, w) => mat(...color, 0.4, 0, w),
-        haze = (color, w) => mat(...color, 0.4, 0, w, 4);
+      const glow = (color, w) => mat(...color, 0.4, 0, w);
       const strip = glow(white, 1.85),
         gold = glow(amber, 3),
         green = glow(mint, 2.6),
@@ -2533,10 +2631,16 @@ void main(){
       }
       function buildWall(length, count) {
         const pitch = length / count;
-        box(0, 2.5, -0.12, length + 0.2, 5, 0.17, slate);
+        box(0, bay.height / 2, -0.085, length, bay.height, 0.17, slate);
         for (let j = 0; j < count; j++) {
           const center = (j - (count - 1) * 0.5) * pitch;
           local(center, 0, 0, 0, 0, 0, () => {
+            // Match the cyan upper and amber lower emitter banks in the bake.
+            box(0, 5.32, 0, pitch - 0.32, 3.28, 0.12, slate);
+            for (let k = 0; k < 6; k++)
+              box(0, 3.94 + k * 0.26, 0.068, pitch - 0.39, 0.018, 0.024, black);
+            box(0, 5.6, 0.076, pitch - 0.45, 0.32, 0.12, black);
+            box(0, 5.6, 0.14, pitch - 0.64, 0.18, 0.022, glow([0.22, 0.68, 1], 2.4));
             box(0, 1.74, 0, pitch - 0.23, 3.32, 0.08, black);
             box(0, 1.64, 0.034, pitch - 0.37, 2.95, 0.065, slate);
             for (let i = 0; i < 9; i++) box(0, 1.14 + i * 0.215, 0.074, pitch - 0.43, 0.012, 0.013, black);
@@ -2546,6 +2650,7 @@ void main(){
               box(s * 0.42, 0.87, 0.087, 0.024, 1.53, 0.032, black);
               box(s * 0.42, 1.25, 0.114, 0.016, 0.28, 0.012, j % 2 ? green : gold);
             }
+            box(0, 0.7, 0.181, pitch - 0.96, 0.085, 0.024, glow(amber, 1.52));
             box(0, 0.48, 0.087, pitch - 0.44, 0.66, 0.08, steel);
             for (let k = 0; k < 7; k++) box(0, 0.29 + k * 0.063, 0.14, pitch - 0.57, 0.026, 0.05, black);
             stencilNumber(0, -0.165);
@@ -2556,22 +2661,22 @@ void main(){
             for (let k = 0; k < 3; k++)
               box(-0.19 + 0.19 * k, 1.718, 0.095, 0.105, 0.046, 0.025, k < 2 ? steel : j % 2 ? gold : green);
             for (const h of [0.46, 0.84]) rod([-pitch * 0.47, h, 0.38], [pitch * 0.47, h, 0.38], 0.043, rail, true);
-            for (let k = -1; k <= 1; k++) {
-              box(k * pitch * 0.43, 0.46, 0.38, 0.045, 0.83, 0.052, rail);
-              box(k * pitch * 0.43, 0.17, 0.38, 0.092, 0.25, 0.1, black);
+            for (let k = -2; k <= 2; k++) {
+              box(k * pitch * 0.225, 0.46, 0.38, 0.045, 0.83, 0.052, rail);
+              box(k * pitch * 0.225, 0.17, 0.38, 0.092, 0.25, 0.1, black);
             }
           });
         }
         for (let j = 0; j <= count; j++) {
           const x = j * pitch - length / 2;
-          box(x, 2.5, 0.105, 0.24, 5, 0.25, black);
-          box(x, 2.5, 0.22, 0.124, 5, 0.118, steel);
-          for (const h of [0.24, 0.93, 2.7, 3.7, 4.53]) box(x, h, 0.176, 0.285, 0.14, 0.36, steel);
+          box(x, bay.height / 2, 0.105, 0.32, bay.height, 0.25, black);
+          box(x, bay.height / 2, 0.22, 0.124, bay.height, 0.118, steel);
+          for (const h of [0.24, 0.93, 2.7, 3.7, 5.27, 6.38]) box(x, h, 0.176, 0.285, 0.14, 0.36, steel);
           box(x, 0.59, 0.313, 0.16, 0.46, 0.018, rail);
           for (let k = 0; k < 3; k++)
             local(x, 0.45 + k * 0.129, 0.325, 0, 0, 0.47, () => box(0, 0, 0, 0.186, 0.063, 0.012, black));
           box(x, 2.15, 0.29, 0.035, 0.81, 0.03, j % 2 ? gold : green);
-          rod([x, 3.63, 0.22], [x, 4.8, 1.22], 0.14, steel);
+          rod([x, 5.16, 0.22], [x, 6.53, 1.48], 0.14, steel);
         }
         for (let i = 0; i < 4; i++) {
           const h = 3.16 + i * 0.18;
@@ -2592,16 +2697,17 @@ void main(){
           );
       }
       function buildBay() {
-        deck = staticMesh(() => box(0, -0.06, 0, 9.6, 0.12, 6.6, mat(0.075, 0.087, 0.108, 0.45, 0.55, 0, 1)));
+        const perimeter = [
+          [0, -halfZ, 0, bay.width, 4],
+          [0, halfZ, PI, bay.width, 4],
+          [-halfX, 0, PI / 2, bay.depth, 3],
+          [halfX, 0, -PI / 2, bay.depth, 3],
+        ];
+        deck = staticMesh(() => box(0, -0.06, 0, bay.width, 0.12, bay.depth, mat(0.075, 0.087, 0.108, 0.45, 0.55, 0, 1)));
         // Recessed maintenance trenches outside the active floor's clipped edge.
         skirt = staticMesh(() => {
           box(0, -0.85, 0, 40, 0.18, 40, black);
-          for (const [x, z, angle, length] of [
-            [0, -3.3, 0, 16],
-            [0, 3.3, PI, 16],
-            [-4.8, 0, PI / 2, 6.6],
-            [4.8, 0, -PI / 2, 6.6],
-          ]) {
+          for (const [x, z, angle, length] of perimeter) {
             local(x, 0, z, angle, 0, 0, () => {
               box(0, -0.25, -0.025, length, 0.49, 0.05, black);
               for (let i = 0; i < 4; i++)
@@ -2617,55 +2723,34 @@ void main(){
           }
         });
         shadowWalls = staticMesh(() => {
-          for (const s of [-1, 1]) {
-            box(0, 2.5, s * 3.75, 10.6, 5, 0.16, slate);
-            box(s * 5.25, 2.5, 0, 0.16, 5, 7.6, slate);
-          }
+          for (const [x, z, yaw, len] of perimeter)
+            local(x, 0, z, yaw, 0, 0, () => box(0, bay.height / 2, -0.08, len, bay.height, 0.16, slate));
         });
-        walls = [
-          [0, -3.75, 0, 10.5, 4],
-          [0, 3.75, PI, 10.5, 4],
-          [-5.25, 0, PI / 2, 7.5, 3],
-          [5.25, 0, -PI / 2, 7.5, 3],
-        ].map(([x, z, yaw, len, n]) => staticMesh(() => local(x, 0, z, yaw, 0, 0, () => buildWall(len, n))));
-        // Open overhead service truss stays visible above the cutaway walls.
-        gantry = staticMesh(() => {
-          const frame = mat(0.043, 0.056, 0.068, 0.53, 0.65);
-          for (const z of [-2.21, -1.89]) {
-            for (const h of [4.65, 5.09]) box(0, h, z, 10.5, 0.076, 0.083, frame);
-            for (let j = 0; j < 24; j++) {
-              const x = (j - 12) * 0.4375;
-              rod([x, 4.65 + (j % 2) * 0.44, z], [x + 0.4375, 5.09 - (j % 2) * 0.44, z], 0.044, steel);
-              if (j % 2 === 0) box(x, 4.88, z, 0.057, 0.47, 0.067, frame);
-            }
+        walls = perimeter.map(([x, z, yaw, len, n]) =>
+          staticMesh(() => local(x, 0, z, yaw, 0, 0, () => buildWall(len, n)))
+        );
+        // Keep only the far truss in the cutaway view, clear of the playing field.
+        function truss(z) {
+          for (const h of [6.14, 6.51]) box(0, h, z, bay.width, 0.08, 0.18, steel);
+          for (let j = 0; j < 40; j++) {
+            const x = j * 0.6 - halfX;
+            rod([x, 6.14 + (j % 2) * 0.37, z], [x + 0.6, 6.51 - (j % 2) * 0.37, z], 0.062, steel);
           }
-          for (const s of [-1, 1]) {
-            box(s * 2.05, 4.68, -1.43, 0.09, 0.11, 1.35, frame);
-            local(s * 2.05, 4.58, -0.9, 0, 0, 0, () => {
-              cylinder(0, 0, 0, 0.23, 0.22, black, 28, 0.19);
-              cylinder(0, -0.109, 0, 0.212, 0.035, alloy, 28);
-              cylinder(0, -0.132, 0, 0.163, 0.023, glow(white, 6), 28);
-            });
-          }
-        });
+        }
+        gantry = staticMesh(() => truss(-5.6));
         ceiling = staticMesh(() => {
-          box(0, 5.06, 0, 10.5, 0.12, 7.5, slate);
-          for (let i = -2; i <= 2; i++) {
-            const z = i * 1.38;
-            for (const h of [4.51, 4.92]) box(0, h, z, 9.6, 0.1, 0.14, steel);
-            for (let k = 0; k < 20; k++)
-              rod(
-                [-4.8 + k * 0.48, 4.53 + 0.36 * (k % 2), z],
-                [-4.8 + (k + 1) * 0.48, 4.53 + 0.36 * (1 - (k % 2)), z],
-                0.056,
-                steel
-              );
-            for (let j = -1; j <= 1; j++) {
-              box(j * 3, 4.45, z, 2.61, 0.1, 0.32, black);
-              for (const s of [-1, 1]) box(j * 3, 4.392, z + s * 0.078, 2.5, 0.02, 0.062, strip);
-            }
+          box(0, bay.height + 0.06, 0, bay.width, 0.12, bay.depth, slate);
+          for (const z of [-1.8, 1.8, 5.6]) truss(z);
+          for (const x of [-8.5, 8.5]) box(x, 6.42, 0, 0.18, 0.34, bay.depth, steel);
+          for (const z of [-3.75, 0, 3.75]) {
+            box(0, 6.98, z, 20, 0.04, 1.1, black);
+            for (let j = 0; j < 10; j++)
+              box(2 * j - 9, 6.95, z, 1.94, 0.02, 0.99, strip);
           }
-          for (let i = -3; i <= 3; i++) box(i * 1.46, 4.79, 0, 0.105, 0.21, 6.6, steel);
+          for (const x of [-5.5, 5.5]) {
+            cylinder(x, 6.085, -1.8, 0.27, 0.18, black, 24);
+            cylinder(x, 5.99, -1.8, 0.212, 0.03, glow(white, 6), 24);
+          }
         });
       }
 
@@ -2676,8 +2761,14 @@ void main(){
         trail: [],
         fx: new Batch(),
         yaw: 0.96,
+        previousSpeed: 0,
         spin: 0,
         steer: 0,
+        reverse: false,
+        roll: 0,
+        pitch: 0,
+        flare: 0,
+        lookahead: [],
         lightCount: 0,
         points: new Float32Array(28 * 4),
         energy: new Float32Array(28 * 3),
@@ -3014,40 +3105,59 @@ void main(){
         ]);
         rig.instances.push({ mesh, model });
       }
-      function rover(rig, r, side, t, dt) {
-        const speed = hypot(r.vx, r.vy);
-        const desired = r.heading ?? (speed > 0.08 ? atan2(r.vx, r.vy) : rig.yaw);
+      function steerRover(rig, r, side, dt) {
+        const speed = hypot(r.vx, r.vy), moving = speed >= 0.25;
+        const course = moving ? atan2(r.vx, r.vy) : rig.yaw;
         if (rig.snap) {
-          rig.trail.length = 0;
-          rig.yaw = desired;
-          rig.spin = rig.steer = 0;
+          rig.trail.length = rig.lookahead.length = 0;
+          // A telemetry pause resets interpolation, not the car's orientation.
+          if (!rig.acquired) rig.yaw = r.heading ?? course;
+          rig.acquired = true;
+          rig.spin = rig.steer = rig.pitch = rig.roll = rig.flare = 0;
+          rig.previousSpeed = speed;
           rig.camera = null;
           rig.snap = false;
         }
-        const diff = wrapAngle(desired - rig.yaw);
-        rig.yaw += diff * (1 - exp(-dt * 13));
-        rig.steer += (clamp(diff, -0.42, 0.42) - rig.steer) * (1 - exp(-dt * 14));
-        rig.spin = (rig.spin + (speed * dt) / (0.223 * visualScale)) % TAU;
+        const longitudinal = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
+        // Hysteresis keeps a glancing impact from repeatedly changing gear.
+        if (moving && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
+        const gear = rig.reverse ? -1 : 1;
+        const manual = held.size > 0 && side === driverSide();
+        const target = r.heading ?? (course + (rig.reverse ? PI : 0));
+        const turn = manual ? steering * gear * min(2.8, speed * 1.8)
+          : wrapAngle(target - rig.yaw) * 7;
+        const yawRate = moving ? clamp(turn, -3.2, 3.2) : 0;
+        rig.yaw += yawRate * dt;
+
+        const ease = 1 - exp(-dt * 10);
+        const axle = manual ? steering * 0.49 : atan2(yawRate * 0.52 * gear, max(speed, 0.65));
+        rig.steer += (clamp(axle, -0.5, 0.5) - rig.steer) * ease;
+        rig.spin = (rig.spin + longitudinal * dt / (0.223 * visualScale)) % TAU;
+        const acceleration = (speed - rig.previousSpeed) / max(0.001, dt);
+        rig.previousSpeed = speed;
+        rig.roll += (clamp(yawRate * longitudinal * 0.009, -0.054, 0.054) - rig.roll) * ease;
+        rig.pitch += (clamp(-acceleration * gear * 0.005, -0.034, 0.045) - rig.pitch) * ease;
+        rig.flare += ((r.clamped ? 1 : 0) - rig.flare) * ease;
+      }
+      function rover(rig, r, side, t) {
         const k = visualScale;
         local(r.x, 0, r.y, rig.yaw, 0, 0, () => {
-          instance(rig, models.rovers[side], k);
-          local(0, 0.715 * k, 0, t * 5, 0, 0, () => instance(rig, models.sensors[side], k));
-          for (const s of [-1, 1]) {
-            point(rig, pos(s * 0.24 * k, 0.34 * k, 0.85 * k), white, 0.29, 1.16);
+          // Suspend the body around axle height; tires stay in contact with the deck.
+          local(0, 0.223 * k, 0, 0, rig.pitch, rig.roll, () => {
+            local(0, -0.223 * k, 0, 0, 0, 0, () => {
+              instance(rig, models.rovers[side], k);
+              local(0, 0.715 * k, 0, t * 5, 0, 0, () => instance(rig, models.sensors[side], k));
+              for (const s of [-1, 1]) point(rig, pos(s * 0.24 * k, 0.34 * k, 0.85 * k), white, 0.29, 1.16);
+              point(rig, pos(0, 0.24 * k, -0.811 * k), red, 0.16, 0.72);
+            });
+          });
+          for (const s of [-1, 1])
             for (const end of [-1, 1])
-              local(
-                s * 0.448 * k,
-                0.223 * k,
-                end * 0.418 * k,
-                end > 0 ? rig.steer : 0,
-                rig.spin,
-                (-s * PI) / 2,
-                () => instance(rig, models.wheels, k)
-              );
-          }
-          point(rig, pos(0, 0.24 * k, -0.811 * k), red, 0.16, 0.72);
-          if (!side && sim.u_hp < 60)
-            point(rig, pos(0, 0.32, -0.21), red, (1 - sim.u_hp / 60) * (0.25 + 0.18 * sin(t * 13)), 0.66);
+              local(s * 0.448 * k, 0.223 * k, end * 0.418 * k, end > 0 ? rig.steer : 0,
+                rig.spin, (-s * PI) / 2, () => instance(rig, models.wheels, k));
+          const hp = side ? sim.s_hp : sim.u_hp;
+          if (hp < 35)
+            point(rig, pos(0, 0.46, 0.33), amber, (1 - hp / 35) * (1.45 + 0.27 * sin(t * 17)), 1.1);
         });
       }
       function pylon(rig, o, side) {
@@ -3093,12 +3203,13 @@ void main(){
         batch = rig.body;
         if (z <= 0) return;
         annulus(tx, ty, r * 1.6, 0.022, mark, 0.015, 64, 8);
-        annulus(tx, ty, r * (1.1 + 1.6 * sqrt(height / 4.5)), 0.028, mark, 0.015);
+        annulus(tx, ty, r * (1.1 + 1.6 * sqrt(height / 5.5)), 0.028, mark, 0.015);
         annulus(tx, ty, r * 1.12, 0.016, mark, 0.015);
         point(rig, [tx, 0.58, ty], light, 2.3 + sin(t * 12), 2.42);
       }
 
-      function prediction(r, obs) {
+      function prediction(rig, r, obs, frameDt) {
+        const ease = 1 - exp(-frameDt * 10);
         let x = r.x,
           z = r.y,
           vx = r.vx,
@@ -3107,6 +3218,7 @@ void main(){
         const steps = 32,
           dt = 0.6 / steps;
         const path = [[x, z]];
+        let length = 0;
         for (let i = 1; i <= steps; i++) {
           let ax = r.ax || 0,
             az = r.ay || 0;
@@ -3122,14 +3234,22 @@ void main(){
           z += (vz + az * dt * 0.5) * dt;
           vx += ax * dt;
           vz += az * dt;
-          if (abs(x) > 4.78 || abs(z) > 3.28) break;
-          path.push([x, z]);
+          // Smooth relative offsets, not world positions, to keep the strip rooted at the axle.
+          const v = rig.lookahead[i] ??= [x - r.x, z - r.y];
+          v[0] += (x - r.x - v[0]) * ease;
+          v[1] += (z - r.y - v[1]) * ease;
+          const px = r.x + v[0], pz = r.y + v[1];
+          if (path.length !== i || abs(px) > halfX - 0.12 || abs(pz) > halfZ - 0.12) continue;
+          const last = path.at(-1);
+          length += hypot(px - last[0], pz - last[1]);
+          path.push([px, pz]);
         }
         // Shared cross-sections along the tangent keep the rails continuous
         // on tight turns. Space the arrows by arc length, not simulation ticks.
         let prev;
         const surface = glow([0.008, 0.64, 0.31], 0.69);
         const railLight = glow(mint, 2.15);
+        let nextArrow = 0.235;
         for (let i = 0; i < path.length; i++) {
           const [x, z] = path[i],
             a = path[max(i - 1, 0)],
@@ -3140,10 +3260,14 @@ void main(){
           if (prev) {
             for (let j = 0; j < 3; j++)
               face(prev[j], row[j], row[j + 1], prev[j + 1], j === 1 ? surface : railLight);
-            dist += hypot(x - a[0], z - a[1]);
-            if (dist > 0.235) {
-              chevron(x, z, yaw, 0.184, glow([0.24, 1, 0.65], 3), y + 0.007);
-              dist -= 0.235;
+            const segment = hypot(x - a[0], z - a[1]);
+            dist += segment;
+            while (dist >= nextArrow && segment > 0) {
+              const f = 1 - (dist - nextArrow) / segment;
+              const size = min(0.184, (length - nextArrow) * 1.55);
+              if (size > 0.005)
+                chevron(lerp(a[0], x, f), lerp(a[1], z, f), yaw, size, glow([0.24, 1, 0.65], 3), y + 0.007);
+              nextArrow += 0.235;
             }
           }
           prev = row;
@@ -3180,6 +3304,19 @@ void main(){
         }
       }
       function simulateEffects(dt) {
+        for (let i = smoke.length - 1; i >= 0; i--) {
+          const p = smoke[i];
+          p.age += dt;
+          if (p.age >= p.life) {
+            smoke.splice(i, 1);
+            continue;
+          }
+          p.x += (p.vx + sim.wx * 0.16 + 0.23 * sin(p.seed + p.age * 4)) * dt;
+          p.z += (p.vz + sim.wy * 0.16 + 0.21 * cos(p.seed + p.age * 3)) * dt;
+          p.y += p.rise * dt;
+          p.vx *= exp(-dt * 2);
+          p.vz *= exp(-dt * 2);
+        }
         shake *= exp(-dt * 6);
         for (let i = sparks.length - 1; i >= 0; i--) {
           const p = sparks[i];
@@ -3190,10 +3327,10 @@ void main(){
           }
           p.x += p.vx * dt;
           p.z += p.vz * dt;
+          p.y += (p.vy - 4.905 * dt) * dt;
           p.vy -= 9.81 * dt;
-          p.y += p.vy * dt;
-          if (p.y < 0.016) {
-            p.y = 0.016;
+          if (p.y < 0) {
+            p.y = -p.y * 0.49;
             p.vy = abs(p.vy) * 0.49;
             p.vx *= 0.75;
             p.vz *= 0.75;
@@ -3201,33 +3338,88 @@ void main(){
         }
         for (let i = rings.length - 1; i >= 0; i--) if ((rings[i].age += dt) > 0.73) rings.splice(i, 1);
       }
-      const weatherSeeds = Array.from({ length: 430 }, () => [
-        Math.random() * 9.6,
-        Math.random() * 5,
-        Math.random() * 6.6,
-        Math.random(),
+      const weatherSeeds = Array.from({ length: 2600 }, () => [
+        Math.random() * bay.width, Math.random() * bay.height, Math.random() * bay.depth, Math.random(),
       ]);
-      function particles(t) {
-        if (!sim.cond) return;
-        const storm = sim.cond === 2;
-        const wind = hypot(sim.wx, sim.wy),
-          factor = storm && wind > 0 ? max(1, 4 / wind) : 1;
-        const vx = wind ? sim.wx * factor : storm ? 4.6 : 0.84,
-          vz = wind ? sim.wy * factor : 0.45,
-          vy = storm ? -0.38 : -7.6;
-        for (const [a, b, c, k] of weatherSeeds) {
-          const f = 0.67 + 0.5 * k,
-            wrap = (v, w) => v - w * Math.floor(v / w);
-          const x = wrap(a + vx * t * f, 9.6) - 4.8,
-            y = wrap(b + vy * t * f, 5),
-            z = wrap(c + vz * t * f, 6.6) - 3.3;
-          const length = (storm ? 0.074 : 0.024) * f;
-          rod(
-            [x, y, z],
-            [x + vx * length, y + vy * length, z + vz * length],
-            storm ? 0.009 : 0.006,
-            haze([0.45, 0.68, 0.93], 0.15 + k * 0.23)
-          );
+      const wrap = (v, w) => v - w * Math.floor(v / w);
+      const sprites = new Float32Array((weatherSeeds.length + 512) * 12);
+      let spriteVAO, spriteBuffer, spriteCount;
+      function initSprites() {
+        spriteVAO = gl.createVertexArray();
+        spriteBuffer = gl.createBuffer();
+        gl.bindVertexArray(spriteVAO);
+        gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuffer);
+        for (const [index, size, offset] of [[0, 3, 0], [1, 3, 12], [2, 4, 24], [3, 2, 40]]) {
+          gl.enableVertexAttribArray(index);
+          gl.vertexAttribPointer(index, size, gl.FLOAT, false, 48, offset);
+          gl.vertexAttribDivisor(index, 1);
+        }
+        gl.bindVertexArray(null);
+      }
+      function sprite(kind, x, y, z, w, h, alpha, age, seed, tx = x, ty = y, tz = z) {
+        sprites.set([x, y, z, tx, ty, tz, w, h, kind, alpha, age, seed], spriteCount++ * 12);
+      }
+      function buildSprites(rig, r, side, t, dt, view) {
+        spriteCount = 0;
+        const hp = side ? sim.s_hp : sim.u_hp;
+        const fx = sin(rig.yaw), fz = cos(rig.yaw);
+        const x = r.x + 0.31 * fx, z = r.y + 0.31 * fz;
+        if (hp < 70) {
+          const severity = 1 - hp / 70;
+          rig.emission = (rig.emission ?? 1) + dt * (9 + 10 * severity);
+          while (rig.emission >= 1) {
+            rig.emission--;
+            const offset = (Math.random() - 0.5) * 0.24;
+            smoke.push({
+              side, x: x + fz * offset, z: z - fx * offset, y: 0.34,
+              vx: r.vx * 0.64, vz: r.vy * 0.64, rise: 0.8 + Math.random() * 0.45,
+              age: 0, life: 1.24 + severity * 0.72, seed: Math.random() * 96,
+            });
+          }
+          const puffs = smoke.filter((p) => p.side === side);
+          const depth = (p) => p.x * view.forward[0] + p.y * view.forward[1] + p.z * view.forward[2];
+          puffs.sort((a, b) => depth(b) - depth(a));
+          for (const p of puffs) {
+            const f = p.age / p.life, radius = 0.135 + f * 0.49;
+            const alpha = min(1, f * 12) * (1 - f) ** 1.45 * (0.52 + 0.58 * severity);
+            sprite(0, p.x, p.y, p.z, radius, radius * 1.13, alpha, p.age, p.seed);
+          }
+          if (hp < 35) {
+            for (let i = 0; i < 8; i++) {
+              const f = (t * (1.55 + 0.12 * i) + i * 0.37) % 1;
+              const offset = 0.135 * sin(i * 4) + 0.035 * sin(t * 7 + i);
+              const height = (0.14 + (1 - hp / 35) * 0.117) * (1 + 0.25 * cos(i * 7 + t * 13));
+              const px = x + fz * offset, pz = z - fx * offset, y = 0.29 + height * (0.59 + f);
+              const drift = 0.055 + 0.04 * f;
+              sprite(1, px, y, pz, 0.16 - f * 0.06, height, sin(PI * f), f, i * 9.15,
+                px + (sim.wx - r.vx) * drift, y, pz + (sim.wy - r.vy) * drift);
+            }
+          }
+        }
+        for (const p of sparks) {
+          if (p.side !== side) continue;
+          const trail = min(0.025, p.vy > 0 ? p.y / p.vy : 0.025);
+          sprite(2, p.x, p.y, p.z, 0.005, 0, min(1, p.life * 4), 0, 0,
+            p.x - p.vx * trail, max(0, p.y - p.vy * trail), p.z - p.vz * trail);
+        }
+        if (sim.cond) {
+          const storm = sim.cond === 2;
+          const wind = hypot(sim.wx, sim.wy), factor = storm && wind > 0 ? max(1, 4 / wind) : 1;
+          const vx = wind ? sim.wx * factor : storm ? 4.6 : 0.84,
+            vz = wind ? sim.wy * factor : 0.45, vy = storm ? -0.38 : -7.6;
+          for (const [a, b, c, k] of weatherSeeds) {
+            const f = 0.67 + 0.5 * k;
+            const x = wrap(a + vx * t * f, bay.width) - halfX,
+              y = wrap(b + vy * t * f, bay.height),
+              z = wrap(c + vz * t * f, bay.depth) - halfZ;
+            const length = (storm ? 0.074 : 0.024) * f;
+            sprite(3, x, y, z, storm ? 0.008 : 0.005, 0, 0.19 + k * 0.28, 0, 0,
+              x + vx * length, max(0, y + vy * length), z + vz * length);
+          }
+        }
+        if (spriteCount) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, sprites.subarray(0, spriteCount * 12), gl.STREAM_DRAW);
         }
       }
       function buildDynamic(rig, side, r, t, dt, pose) {
@@ -3237,11 +3429,11 @@ void main(){
         rig.lightCount = 0;
         batch = rig.body;
         batch.length = 0;
-        rover(rig, r, side, t, dt);
+        rover(rig, r, side, t);
         if (side) {
-          prediction(r, pose.obs);
+          prediction(rig, r, pose.obs, dt);
           annulus(r.x, r.y, 0.664, 0.015, glow(mint, 1.55), 0.012);
-          point(rig, [r.x, 0.41, r.y], mint, r.clamped ? 1.12 : 0.32, 1.05);
+          point(rig, [r.x, 0.41, r.y], mint, 0.32 + 0.8 * rig.flare, 1.05);
         }
         for (const d of pose.drops) drawCrate(rig, d, side, t);
         if (rig.crates.length) rig.crates.upload(true);
@@ -3264,34 +3456,15 @@ void main(){
           point(rig, [ring.x, 0.28, ring.z], col, (1 - f) * 2, 1.5);
         }
         batch = rig.body;
-        for (const p of sparks)
-          if (p.side === side)
-            rod(
-              [p.x, p.y, p.z],
-              [p.x - p.vx * 0.028, p.y - p.vy * 0.028, p.z - p.vz * 0.028],
-              0.016,
-              glow([1, 0.35, 0.043], min(8, p.life * 14))
-            );
-        for (const x of [-3.6, -1.2, 1.2, 3.6]) point(rig, [x, 2.6, -2.88], white, 0.86, 2.6);
-        for (const x of [-2.4, 2.4]) point(rig, [x, 0.83, -2.95], amber, 1.04, 2.1);
+        for (const x of [-9, -3, 3, 9])
+          for (const sign of [-1, 1]) point(rig, [x, 0.7, sign * (halfZ - 0.32)], amber, 0.94, 3.1);
+        for (const z of [-bay.depth / 3, 0, bay.depth / 3])
+          for (const sign of [-1, 1]) point(rig, [sign * (halfX - 0.32), 0.7, z], amber, 0.86, 3.1);
         if (Array.isArray(sim.goal) && sim.goal.length >= 2) {
           annulus(num(sim.goal[0]), num(sim.goal[1]), 0.268, 0.016, glow(white, 1.18), 0.011, 36, 3);
         }
         batch.upload(true);
-        batch = rig.fx;
-        if (!side && sim.u_hp < 60) {
-          const severity = 1 - sim.u_hp / 60;
-          for (let i = 0; i < 18; i++) {
-            const u = (t * 0.64 + i / 18) % 1,
-              y = 0.37 + u * (0.57 + severity * 0.56);
-            const x = r.x + 0.19 * sin(i * 7 + u * 4) + u * (sim.wx * 0.07 + 0.24),
-              z = r.y + 0.16 * cos(i * 3 + u);
-            orb(x, y, z, 0.052 + 0.115 * u, mat(0.014, 0.018, 0.021, 0.5, 0, (1 - u) * (0.34 + 0.5 * severity), 8));
-            if (i % 3 === 0) rod([x, y, z], [x + 0.015, y + 0.051, z - 0.009], 0.008, haze([4, 1, 0.14], 1 - u));
-          }
-        }
-        particles(t);
-        batch.upload(true);
+        rig.fx.upload(true);
       }
 
       // WebGL2 pipeline. Every render target is reused serially for the two views.
@@ -3300,7 +3473,7 @@ void main(){
         antialias: false,
         powerPreference: 'high-performance',
       });
-      let hdr, programs, targets, lightmap, probeGrid, grain, floatLinear;
+      let hdr, programs, targets, lightmap, probeGrid, floorPBR, grain, floatLinear;
       const tex2D = gl?.TEXTURE_2D,
         tex3D = gl?.TEXTURE_3D;
       function program(name, vs, fs) {
@@ -3436,10 +3609,10 @@ void main(){
           const j = i / 4,
             u = ((j % w) + 0.5) / w,
             v = ((Math.floor(j / w) % h) + 0.5) / h;
-          const x = (u - 0.5) * 9.6,
-            z = ((depth === 1 ? v : (Math.floor(j / (w * h)) + 0.5) / depth) - 0.5) * 6.6;
-          const y = depth === 1 ? 0 : 5 * v,
-            edge = min(4.8 - abs(x), 3.3 - abs(z)),
+          const x = (u - 0.5) * bay.width,
+            z = ((depth === 1 ? v : (Math.floor(j / (w * h)) + 0.5) / depth) - 0.5) * bay.depth;
+          const y = depth === 1 ? 0 : bay.height * v,
+            edge = min(halfX - abs(x), halfZ - abs(z)),
             occl = 0.4 + 0.6 * clamp(edge * 1.4, 0, 1);
           const lamp = 0.49 + 0.14 * cos(x * 1.85) * cos(z * 2.4) + y * 0.035;
           for (let c = 0; c < 3; c++) {
@@ -3496,26 +3669,42 @@ void main(){
         }
         return [out, dims];
       }
+      function uploadFloor(data, w, h) {
+        const tex = texture(tex2D, true, true);
+        gl.texImage2D(tex2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        gl.generateMipmap(tex2D);
+        gl.texParameteri(tex2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (aniso) gl.texParameterf(tex2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+          min(4, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+        return tex;
+      }
       async function loadGI() {
         if (offline) return;
         try {
-          const [meta, map, volume] = await Promise.all(
-            ['gi_meta.json', 'bay_lightmap.bin', 'bay_probes.bin'].map(async (name, i) => {
+          const [meta, map, volume, surface] = await Promise.all(
+            ['gi_meta.json', 'bay_lightmap.bin', 'bay_probes.bin', 'bay_floor_pbr.bin'].map(async (name, i) => {
               const res = await fetch('assets/' + name, { cache: 'no-store' });
               if (!res.ok) throw Error(name + ' unavailable');
               return i ? res.arrayBuffer() : res.json();
             })
           );
+          const { width, height, format } = meta.floor_pbr;
+          if (width !== 512 || height !== 512 || format !== 'RGBA8' || surface.byteLength !== width * height * 4)
+            throw Error('Invalid floor PBR buffer');
           const decodedMap = decodeGI(map, meta.lightmap, false),
             decodedVolume = decodeGI(volume, meta.probes, true);
           const newMap = uploadGI(...decodedMap),
             newVolume = uploadGI(...decodedVolume);
+          const newSurface = uploadFloor(new Uint8Array(surface), width, height);
+          gl.deleteTexture(floorPBR);
+          floorPBR = newSurface;
           gl.deleteTexture(lightmap);
           gl.deleteTexture(probeGrid);
           lightmap = newMap;
           probeGrid = newVolume;
           statusGPU.gi = 'baked';
-          statusGPU.giInfo = { lightmap: decodedMap[1], probes: decodedVolume[1], bounces: meta.bounces };
+          statusGPU.giInfo = { lightmap: decodedMap[1], probes: decodedVolume[1], floor: [width, height], bounces: meta.bounces };
           logEvent('GI · irradiance loaded', 'var(--mint)');
         } catch (error) {
           statusGPU.gi = 'procedural';
@@ -3527,7 +3716,7 @@ void main(){
         const rows = [
           scale(right, 1 / lens[0]),
           scale(up, 1 / lens[1]),
-          scale(forward, orthographic ? 2 / 16 : 96.1 / 95.9),
+          scale(forward, orthographic ? 2 / 24 : 96.1 / 95.9),
           orthographic ? zero : forward,
         ];
         const out = new Float32Array(16);
@@ -3542,7 +3731,10 @@ void main(){
       const sunDir = unit([2.4, -7, 1.8]),
         sunX = unit(cross(sunDir, Y)),
         sunY = cross(sunX, sunDir);
-      const lightVP = viewMatrix(scale(sunDir, -8), sunX, sunY, sunDir, [6.25, 6.25], true);
+      // Project all eight stadium corners into the directional light's basis.
+      const extent = (axis) => abs(axis[0]) * halfX + abs(axis[1]) * bay.height / 2 + abs(axis[2]) * halfZ + 0.3;
+      const lightVP = viewMatrix(add([0, bay.height / 2, 0], scale(sunDir, -12)),
+        sunX, sunY, sunDir, [extent(sunX), extent(sunY)], true);
       // Measure HUD occlusion on layout changes, not inside either render pass.
       let topEdge = 0.35,
         bottomEdge = 0.82;
@@ -3558,10 +3750,19 @@ void main(){
       }
       const hudObserver = new ResizeObserver(measureHUD);
       for (const el of all('.wing, .badge, #dock, body')) hudObserver.observe(el);
+      // Closed-form critically damped spring, stable across dropped frames.
+      function spring(state, target, rate, dt) {
+        const error = state.value - target, step = (state.velocity + rate * error) * dt;
+        const fade = exp(-rate * dt);
+        state.velocity = (state.velocity - rate * step) * fade;
+        state.value = target + (error + step) * fade;
+        return state.value;
+      }
       function cameraFor(rig, r, side, t, dt) {
         const aspect = targets.main.w / canvas.height,
           overview = camera === 'ISO';
-        const fov = overview ? Math.tan((40 * PI) / 360) : camera === 'CHASE' ? 0.54 : 0.46;
+        const fov = max((overview ? 0.17 : 0.33) / aspect,
+          overview ? Math.tan((40 * PI) / 360) : camera === 'CHASE' ? 0.59 : 0.46);
         const lens = [fov * aspect, fov];
         let yaw = 0,
           pitch = 0,
@@ -3576,18 +3777,26 @@ void main(){
           pitch = clamp((1.04 * (bottom - top)) / lens[0], 0.59, 0.865);
           const s = sin(pitch),
             c = cos(pitch);
-          const near = 3.3 * (s + bottom * c);
-          const far = 3.3 * (s + top * c) + 0.67 * (c - top * s);
-          dist = max(4.98 / lens[0] + 3.3 * c + 0.67 * s, (near + far) / (bottom - top));
+          const near = (halfZ + 0.25) * (s + bottom * c);
+          const far = halfZ * (s + top * c) + 1.1 * (c - top * s);
+          dist = max((halfX + 0.48) / lens[0] + halfZ * c + 1.1 * s, (near + far) / (bottom - top));
           lift = ((top + bottom) * dist + far - near) / 2;
         } else if (camera === 'ORBIT') {
           ({ yaw, pitch, distance: dist } = orbit);
         } else {
-          const desired = rig.yaw + PI,
-            old = rig.camera?.mode === 'CHASE' ? rig.camera.yaw : desired;
-          yaw = old + wrapAngle(desired - old) * (1 - exp(-dt * 6));
-          pitch = 0.245;
-          dist = 2.9;
+          const desired = rig.yaw + PI;
+          if (rig.camera?.mode !== 'CHASE') {
+            const axis = (value) => ({ value, velocity: 0 });
+            rig.follow = { x: axis(r.x), z: axis(r.y), yaw: axis(desired) };
+          }
+          const follow = rig.follow;
+          yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), 15, dt);
+          // Velocity feed-forward cancels the steady lag without passing packet jitter through.
+          center[0] = spring(follow.x, r.x + r.vx * 0.075, 24, dt);
+          center[2] = spring(follow.z, r.y + r.vy * 0.075, 24, dt);
+          center[1] = 0.72;
+          pitch = 0.285;
+          dist = 3.15;
         }
         if (!side && !overview) {
           center[0] += 0.033 * shake * sin(t * 107);
@@ -3615,7 +3824,8 @@ void main(){
         const view = (rig.camera = cameraFor(rig, r, side, t, dt)),
           eye = view.eye;
         const { main, mirror, air, a, b } = targets;
-        const { depth, pbr, atmos, blur, composite } = programs;
+        const { depth, pbr, atmos, blur, composite, particles } = programs;
+        buildSprites(rig, r, side, t, dt, view);
         function actors(shader) {
           for (const { mesh, model } of rig.instances) {
             if (shader === depth && mesh === models.rings[side]) continue;
@@ -3627,12 +3837,13 @@ void main(){
         function architecture(reflect) {
           if (!reflect) skirt.draw();
           // Cut away walls between the viewer and the test floor.
-          if (eye[2] > -2.95) walls[0].draw();
-          if (eye[2] < 2.95) walls[1].draw();
-          if (eye[0] > -4.38) walls[2].draw();
-          if (eye[0] < 4.38) walls[3].draw();
-          if (eye[1] < 4.46) ceiling.draw();
-          else if (camera === 'ISO') gantry.draw();
+          const iso = camera === 'ISO';
+          if (eye[2] > -halfZ + 0.48) walls[0].draw();
+          if (!iso && eye[2] < halfZ - 0.48) walls[1].draw();
+          if (eye[0] > -halfX + 0.48) walls[2].draw();
+          if (eye[0] < halfX - 0.48) walls[3].draw();
+          if (eye[1] < 5.9) ceiling.draw();
+          if (iso || eye[1] < 5.9) gantry.draw();
         }
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
@@ -3656,10 +3867,11 @@ void main(){
         pbr.bind('lightmap', 1, lightmap);
         pbr.bind('probeGrid', 2, probeGrid, tex3D);
         pbr.bind('grain', 3, grain);
+        pbr.bind('floorPBR', 5, floorPBR);
         pbr.matrix('lightVP', lightVP);
         pbr.int('weather', sim.cond);
         pbr.float('clockTime', t);
-        pbr.float('flare', side && r.clamped ? 1 : 0);
+        pbr.float('flare', side ? rig.flare : 0);
         pbr.vec4('roverPose', [r.x, r.y, cos(rig.yaw), sin(rig.yaw)]);
         pbr.int('lightCount', rig.lightCount);
         pbr.vec4('points[0]', rig.points);
@@ -3716,6 +3928,19 @@ void main(){
             models.dome.draw();
             pbr.matrix('model', identity);
           }
+          if (spriteCount) {
+            particles.use();
+            particles.matrix('vp', reflect ? view.reflection : view.vp);
+            particles.vec3('rightDir', view.right);
+            particles.vec3('upDir', reflect ? [view.up[0], -view.up[1], view.up[2]] : view.up);
+            particles.float('pixelSize', 2.4 * view.lens[1] / main.h);
+            particles.bind('grain', 3, grain);
+            gl.disable(gl.CULL_FACE);
+            gl.bindVertexArray(spriteVAO);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, spriteCount);
+            gl.enable(gl.CULL_FACE);
+            pbr.use();
+          }
           gl.disable(gl.BLEND);
           gl.depthMask(true);
         }
@@ -3771,13 +3996,14 @@ void main(){
         programs = {
           depth: program('shadow', meshVS, depthFS),
           pbr: program('pbr', meshVS, pbrFS),
+          particles: program('particles', particleVS, particleFS),
           atmos: program('ssaoVolume', quadVS, airFS),
           blur: program('bloom', quadVS, blurFS),
           composite: program('composite', quadVS, finalFS),
         };
         gl.enable(gl.SCISSOR_TEST);
         for (const rig of rigs) {
-          rig.shadow = makeTarget(1024, 1024, true, true);
+          rig.shadow = makeTarget(2048, 2048, true, true);
           gl.texParameteri(tex2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
           gl.texParameteri(tex2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.texParameteri(tex2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -3793,11 +4019,13 @@ void main(){
         gl.generateMipmap(tex2D);
         gl.texParameteri(tex2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         lightmap = analyticalGI([128, 128]);
-        probeGrid = analyticalGI([16, 8, 12]);
+        probeGrid = analyticalGI([24, 8, 16]);
+        floorPBR = uploadFloor(new Uint8Array([128, 128, 135, 0]), 1, 1);
         statusGPU.gi = 'procedural';
         loadGI();
         buildBay();
         buildModels();
+        initSprites();
         measureHUD();
         let previous = performance.now(),
           nextFrame = 0;
@@ -3814,6 +4042,13 @@ void main(){
           resize();
           simulateEffects(dt);
           const pose = renderPose(now);
+          steerRover(rigs[0], pose.unfiltered, 0, dt);
+          steerRover(rigs[1], pose.shield, 1, dt);
+          if (sides.length === 1) {
+            const hidden = rigs[1 - sides[0]];
+            hidden.camera = null;
+            hidden.lookahead.length = hidden.trail.length = 0;
+          }
           for (let column = 0; column < sides.length; column++)
             drawView(sides[column], column, now * 0.001, dt, pose);
           if (!statusGPU.frames) statusGPU.glError = gl.getError();
@@ -3861,15 +4096,31 @@ void main(){
         select('#weather', i);
         command({ cond: i });
       }
+      // Both simulations receive one world vector. In SPLIT, drive from the shield cockpit.
+      const driverSide = () => viewport === 2 ? 0 : 1;
+      let steering = 0, throttle = 0, brakeTimer;
+      function sendDrive() {
+        const side = driverSide(), yaw = rigs[side].yaw;
+        const r = side ? sim.shield : sim.unfiltered;
+        // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
+        const fx = sin(yaw), fz = cos(yaw);
+        const forward = r.vx * fx + r.vy * fz;
+        const slip = r.vx * fz - r.vy * fx;
+        const thrust = throttle * (throttle * forward < 0 ? 7.5 : 6);
+        const lateral = steering * min(6, forward * forward * 1.8) - slip * 4;
+        const gain = 1 / max(1, hypot(thrust, lateral) / 8);
+        drive = held.size ? [(fx * thrust + fz * lateral) * gain, (fz * thrust - fx * lateral) * gain] : [0, 0];
+        command({ drive });
+      }
       function updateDrive() {
         const keys = Array.from(held).map((k) => keyMap[k] || k);
         all('#drive kbd').forEach((k) => k.classList.toggle('on', keys.includes(k.textContent)));
-        const x = Number(keys.includes('D')) - Number(keys.includes('A')),
-          y = Number(keys.includes('S')) - Number(keys.includes('W'));
-        const power = 6 / max(1, hypot(x, y));
-        drive = [x * power, y * power];
-        $('#vector').hidden = !x && !y;
-        command({ drive });
+        steering = Number(keys.includes('A')) - Number(keys.includes('D'));
+        throttle = Number(keys.includes('W')) - Number(keys.includes('S'));
+        clearTimeout(brakeTimer);
+        sendDrive();
+        // A zero drive invokes the plant's independent velocity brakes. Let its manual lease expire.
+        if (!held.size) brakeTimer = setTimeout(sendDrive, 125);
       }
       function releaseKeys() {
         if (held.size) {
@@ -3878,8 +4129,8 @@ void main(){
         }
       }
       setInterval(() => {
-        if (held.size) command({ drive });
-      }, 120);
+        if (held.size) sendDrive();
+      }, 50);
       for (const k of all('#drive kbd')) {
         k.onpointerdown = (e) => {
           k.setPointerCapture(e.pointerId);
@@ -3896,8 +4147,9 @@ void main(){
       $('#reset').onclick = () => {
         stopDemo();
         releaseKeys();
+        clearTimeout(brakeTimer);
         command({ reset: 1 });
-        rings.length = sparks.length = 0;
+        smoke.length = rings.length = sparks.length = 0;
         shake = 0;
         historyUS.length = 0;
         $('#emptyChart').style.display = '';
@@ -3942,7 +4194,7 @@ void main(){
         );
         if (ray[1] >= -0.001) return;
         const [x, , y] = add(view.eye, scale(ray, -view.eye[1] / ray[1]));
-        if (abs(x) > 4.8 || abs(y) > 3.3) return;
+        if (abs(x) > halfX || abs(y) > halfZ) return;
         const r = side ? sim.shield : sim.unfiltered,
           dx = r.x - x,
           dy = r.y - y,
@@ -3980,7 +4232,7 @@ void main(){
       canvas.onwheel = (e) => {
         if (camera !== 'ORBIT') return;
         e.preventDefault();
-        orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), 2.1, 13);
+        orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), 2.1, 32);
       };
       const tour = [
         [0, '8-Obs Swarm · Compare both trajectories', 0, 0, 0],
@@ -4004,7 +4256,7 @@ void main(){
         $('#caption').hidden = true;
         $('#demo').disabled = false;
         command({ fault: 0, mode: 0 });
-        setCamera(0);
+        setCamera(1);
         setCond(0);
       }
       $('#demo').onclick = () => {
