@@ -1149,7 +1149,7 @@
           top: 134px;
         }
       }
-      @media (max-width: 1280px) {
+      @media (max-width: 1400px) {
         #cameras svg {
           display: none;
         }
@@ -1157,31 +1157,45 @@
           padding-inline: min(0.6vw, 8px);
         }
       }
-      #vehicles, #vehicles button { border-radius: 24px; }
+      .goals { color: var(--gold); margin-left: .8em; font-variant-numeric: tabular-nums; }
+      #control button[aria-pressed="true"] { color: var(--gold); background: #ffc34b1c; border-color: #ffc34b55; }
+      #control, #control button, #vehicles, #vehicles button { border-radius: 24px; }
       #vehicles button[aria-pressed="true"] {
         background: #45fabc24;
         border-color: #79ffca60;
       }
-      @media (min-width: 761px) and (max-width: 1430px) {
+      @media (min-width: 761px) and (max-width: 1540px) {
         #selectors button { padding-inline: clamp(4px, 0.65vw, 10px); }
         header button { padding-inline: 7px; }
       }
-      @media (min-width: 761px) and (max-width: 1120px) {
+      @media (min-width: 761px) and (max-width: 1279px) {
         .brand { display: grid; grid-template-columns: auto auto; gap: 2px 6px; }
         .brand svg { grid-row: span 2; }
         header kbd { display: none; }
         #selectors button, header button { font-size: 10px; padding-inline: 4px; }
       }
-      @media (max-width: 880px) {
+      @media (max-width: 960px) {
         header { padding-inline: 6px; gap: 3px; }
         #selectors { gap: 3px; }
         #selectors button { padding-inline: 3px; font-size: 9px; letter-spacing: 0; }
-        #selectors .group { gap: 0; }
+        #selectors .group { gap: 0; padding: 1px; }
+        .label { gap: 6px; padding-inline: 10px; font-size: 10px; }
+        .count { font-size: 10px; padding-left: 6px; }
         #vehicles { flex: none; }
       }
-      @media (max-width: 435px) {
+      @media (min-width: 761px) and (max-width: 820px) {
+        header kbd, .brand svg { display: none; }
+        .brand { grid-template-columns: auto; font-size: 13px; }
+        header button { padding-inline: 3px; }
+      }
+      @media (max-width: 760px) {
+        .label { display: grid; padding-inline: 2px; }
+        .count { padding-left: 0; }
+      }
+      @media (max-width: 560px) {
         #selectors { overflow-x: auto; scrollbar-width: none; }
-        #selectors button { font-size: 8px; padding-inline: 2px; }
+        #selectors button { font-size: 8px; padding-inline: 1px; }
+        .label { font-size: clamp(8px, 2.2vw, 10px); letter-spacing: 0; gap: 3px; }
       }
       body:not(.aerial) .flight, body:not(.aerial) .altimeter { display: none; }
       .aerial #drive { white-space: nowrap; }
@@ -1294,13 +1308,14 @@
       </div>
       <div id="selectors" class="row">
         <nav id="vehicles" class="group" aria-label="Vehicle" title="Switch vehicle · V" aria-keyshortcuts="v"></nav>
+        <nav id="control" class="group" aria-label="Driving mode" title="AUTO / FREE · M" aria-keyshortcuts="m"></nav>
         <nav id="cameras" class="group" aria-label="Camera"></nav>
         <nav id="views" class="group" aria-label="Viewport" title="Cycle view · F"></nav>
       </div>
       <div class="row">
         <button id="toggleK" aria-controls="kernel" aria-pressed="false"><kbd>K</kbd>KERNEL</button
         ><button id="toggleP" aria-controls="proofs" aria-pressed="false"><kbd>P</kbd>PROOFS</button
-        ><button id="sound" aria-pressed="false" aria-label="Toggle audio" title="Audio · M"></button>
+        ><button id="sound" aria-pressed="false" aria-label="Toggle audio" title="Audio · U"></button>
       </div>
     </header>
     <button id="restore" class="glass" hidden>Restore HUD <kbd>H</kbd></button>
@@ -1515,6 +1530,9 @@
         $('#restore').hidden = !document.body.classList.toggle('zen');
       }
       $('#restore').onclick = toggleZen;
+      let free = false;
+      buttons('#control', ['AUTO', 'FREE'], (i) => setFree(i === 1));
+      select('#control', 0);
       buttons('#vehicles', ['ROVER', 'DRONE'], requestVehicle);
       select('#vehicles', 0);
       buttons('#views', views, setViewport);
@@ -1542,7 +1560,7 @@
         $('#' + id).innerHTML =
           '<div class="label"><i></i><span class="vehicleName">' +
           title +
-          '</span><span class="count"></span></div><div class="health">INTEGRITY<div class="meter"><b></b></div><span></span></div>';
+          '</span><span class="count"><span class="crashes"></span><span class="goals"></span></span></div><div class="health">INTEGRITY<div class="meter"><b></b></div><span></span></div>';
       }
 
       const tactical = document.createElement('div');
@@ -1928,14 +1946,13 @@
         $('#raw .vehicleName').textContent = flying ? 'UNFILTERED DRONE' : 'UNFILTERED AI';
         $('#protected .vehicleName').textContent = flying ? 'QNX-SHIELD AERIAL · QNX 8.0' : 'QNX-SHIELD · QNX 8.0';
         $('#wreckTitle').textContent = flying ? 'UNFILTERED DRONE DESTROYED' : 'UNFILTERED AI DESTROYED';
-        $('#drive').title = flying ? 'Fly · Q rise / E fall' : 'Hold a key to steer';
+        $('#drive').title = 'W/S forward & reverse · A/D turn' + (flying ? ' · ←/→ strafe · Q/E rise & fall' : '');
         conditions = flying ? airConditions : groundConditions;
         all('#weather button').forEach((b, i) => {
           b.innerHTML = icon((flying ? ['sun', 'wind', 'down'] : ['sun', 'wet', 'storm'])[i]) + conditions[i];
           b.title = conditions[i];
         });
         held.clear();
-        clearTimeout(brakeTimer);
         driveChanged = false;
         steering = throttle = 0;
         drive = flying ? [0, 0, 0] : [0, 0];
@@ -1948,6 +1965,27 @@
         lastLabel = -Infinity;
         delete tactical.dataset.action;
       }
+      const goals = { raw: 0, protected: 0 };
+      const reached = new Set();
+      function resetGoals() {
+        goals.raw = goals.protected = 0;
+        reached.clear();
+        paintHUD();
+      }
+      function trackGoal(old) {
+        if (!Array.isArray(sim.goal)) return;
+        const [x, z] = sim.goal;
+        const shifted = old.goal && (x !== old.goal[0] || z !== old.goal[1]);
+        for (const [id, r] of [['raw', sim.unfiltered], ['protected', sim.shield]]) {
+          // Each side can qualify once, even if it leaves before the shared waypoint advances.
+          if (shifted) {
+            if (reached.has(id) || hypot(r.x - old.goal[0], r.y - old.goal[1]) <= 2.2) goals[id]++;
+            reached.delete(id);
+          }
+          if (hypot(r.x - x, r.y - z) <= 2.2) reached.add(id);
+        }
+        if (shifted) paintHUD();
+      }
       function paintHUD() {
         $('#wreck').hidden = sim.u_hp > 0;
         if (sim.u_hp <= 0) $('#wreckStats').textContent = '0% INTEGRITY · ' + sim.unfiltered.hits + ' CRASHES';
@@ -1958,7 +1996,8 @@
           const el = $('#' + id),
             hits = num(r.hits);
           el.classList.toggle('failed', hits > 0);
-          el.querySelector('.count').textContent = hits + (hits === 1 ? ' CRASH' : ' CRASHES');
+          el.querySelector('.goals').textContent = 'GOALS: ' + goals[id];
+          el.querySelector('.crashes').textContent = hits + (hits === 1 ? ' CRASH' : ' CRASHES');
           el.querySelector('.meter b').style.width = el.querySelector('.health span').textContent =
             Math.round(hp) + '%';
         }
@@ -2331,6 +2370,10 @@
                   : event.message || event.msg || event.text || JSON.stringify(event)
               );
           }
+        const restarted = first || sim.scen !== old.scen || sim.seq < old.seq || sim.t < old.t ||
+          messages.has('reset=1') || messages.has('scenario=' + sim.scen);
+        if (restarted) resetGoals();
+        trackGoal(restarted ? {} : old);
         for (const message of messages) logEvent(message);
         prevEvent = ev;
         if (audio) {
@@ -2427,7 +2470,8 @@ uniform vec2 resolution;
 uniform vec4 points[28];
 uniform vec3 energy[28];
 uniform int lightCount,weather,reflected,background;
-uniform float clockTime,flare,flightHeight;
+uniform float clockTime,flare,flightHeight,uDamage;
+uniform mat4 model;
 uniform vec4 roverPose;
 const float PI=3.14159265;
 const vec2 poisson[9]=vec2[9](vec2(0),vec2(.52,.19),vec2(-.32,.6),vec2(-.8,-.38),vec2(.12,-.74),vec2(.82,-.55),vec2(-.95,.26),vec2(.45,.96),vec2(-.4,-.96));
@@ -2677,6 +2721,28 @@ void main(){
   float fres=fifth(1.-nv);
   bool glass=type==7||type==17;
   float coat=type==5?1.:type==13?.62:0.;
+  float heat=0.;
+  if(uDamage>.3){
+    // Object-space metres keep the scorch fixed through pitch, roll and steering.
+    vec3 q=objectPos*length(model[0].xyz);
+    q=flightHeight>0. ? (q-vec3(0.,.02,.07))/.093 : (q-vec3(0.,.29,.31))/.35;
+    vec2 uv=(q.xz+q.y*vec2(.34,.67))/256.;
+    float soot=.56*noiseAt(uv*4.)+.29*noiseAt(uv*11.)+.15*noiseAt(uv*37.);
+    float radius=length(q*vec3(1.12,.84,.88))+.86*(soot-.5);
+    float spread=(uDamage-.3)/.7;
+    float burn=smoothstep(0.,.24,spread)*(1.-smoothstep(.16+spread,.58+spread,radius));
+    base=mix(base,vec3(.018,.013,.011)*(.4+soot),burn);
+    rough=mix(rough,.85,burn);
+    metal=mix(metal,.16,burn);
+    coat*=1.-burn;
+    if(uDamage>.6){
+      float seam=abs(soot-.49);
+      float aa=max(.003,fwidth(seam));
+      heat=burn*smoothstep(.6,.92,uDamage)*(1.-smoothstep(.38,1.,radius))
+        *(1.-smoothstep(.008,.018+aa,seam))*.018/(.018+aa)
+        *(.86+.14*sin(clockTime*13.+q.z*7.));
+    }
+  }
   vec3 ray=reflect(-v,n);
   vec3 f0=mix(vec3(.04),base,metal);
   vec3 F=f0+(max(vec3(1.-rough),f0)-f0)*fres;
@@ -2737,6 +2803,7 @@ void main(){
     vec3 reflectance=mix(F,vec3(.0204+.9796*fres),pool);
     color=color*(1.-pool*reflectance)+reflectedLight*reflectance*(1.-.64*rough);
   }
+  color+=vec3(4.,.37,.018)*heat;
   if(P.y<0.)color*=.28;
   pixel=vec4(max(vec3(0.),color*occlusion*(type==2?.62:.94)),type==17?mix(.85,1.,fres):1.);
 }`;
@@ -3349,9 +3416,16 @@ void main(){
         deck = staticMesh(() => box(0, -0.06, 0, bay.width, 0.12, bay.depth, mat(0.075, 0.087, 0.108, 0.45, 0.55, 0, 1)));
         // Recessed maintenance trenches outside the active floor's clipped edge.
         skirt = staticMesh(() => {
-          box(0, -0.85, 0, bay.width + 8, 0.18, bay.depth + 8, black);
+          // Recessed apron beyond the grates. Only the original deck is playable.
+          box(0, -.85, 0, bay.width + 60, .18, bay.depth + 60, mat(.078, .095, .123, .87, .13, 0, 2));
           for (const [x, z, angle, length] of perimeter) {
             local(x, 0, z, angle, 0, 0, () => {
+              const span = length + (angle === 0 || angle === PI ? 60 : 0);
+              box(0, -.64, -29.8, span, .32, .38, steel);
+              for (let i = -span/2 + 2.5; i < span/2; i += 5) {
+                box(i, -.754, -5, 2.6, .018, .11, rail);
+                box(i, -.46, -29.8, .66, .05, .15, glow(amber, 1.35));
+              }
               box(0, -0.25, -0.025, length, 0.49, 0.05, black);
               for (let i = 0; i < 4; i++)
                 box(0, -0.385 - i * 0.074, -0.48 - i * 0.39, length, 0.1, 0.098, i === 0 ? rail : steel);
@@ -3798,6 +3872,7 @@ void main(){
           1,
         ]);
         list.push({ mesh, model });
+        return model;
       }
       // Aerial kit. The three airframes and all repeatable parts stay resident after first flight.
       const rotors = [
@@ -3978,12 +4053,17 @@ void main(){
         const course = r.heading ?? (speed > 0.24 ? atan2(r.vx, r.vy) : rig.yaw);
         if (rig.snap) {
           rig.camera = null;
-          rig.yaw = course;
+          if (!rig.acquired || !free) rig.yaw = course;
+          rig.acquired = true;
+          rig.turnRate = 0;
           rig.pitch = rig.roll = rig.flare = rig.fallSpeed = 0;
           rig.altitude = r.z;
           rig.snap = false;
         }
-        if (!dead && !sim.manual && !held.size)
+        if (free && !dead) {
+          rig.turnRate += (steering * manualYawRate - rig.turnRate) * (1 - exp(-dt * 16));
+          rig.yaw += rig.turnRate * dt;
+        } else if (!dead && !sim.manual)
           rig.yaw += clamp(wrapAngle(course - rig.yaw) * (1 - exp(-dt * 5)), -dt * 2.5, dt * 2.5);
         const fx = sin(rig.yaw),
           fy = cos(rig.yaw);
@@ -4013,7 +4093,7 @@ void main(){
           axisX = scale(axisX, k);
           axisY = scale(axisY, k);
           axisZ = scale(axisZ, k);
-          instance(rig, hq?.drone.body ?? aerialKit.hull[dead ? 2 : side], 1);
+          rig.chassis = instance(rig, hq?.drone.body ?? aerialKit.hull[dead ? 2 : side], 1);
           if (hq) {
             // Keep the last shaft angle when power is lost. The exposure disc
             // shares the prop transform, so its shader needs no second clock.
@@ -4132,11 +4212,11 @@ void main(){
         const longitudinal = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
         // Keep the nose independent of impact velocity, including while
         // coasting to a stop during the plant's manual brake lease.
-        const manual = side === driverSide() && (held.size || sim.manual === 1);
+        const manual = free || sim.manual === 1;
         if (!manual && moving && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
         const gear = manual ? Math.sign(longitudinal) : rig.reverse ? -1 : 1;
         const target = r.heading ?? (course + (rig.reverse ? PI : 0));
-        const turn = manual ? desiredTurn(longitudinal)
+        const turn = manual ? steering * manualYawRate
           : moving ? clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2) : 0;
         rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
         const yawRate = rig.turnRate;
@@ -4160,7 +4240,7 @@ void main(){
           local(0, 0.223 * k, 0, 0, rig.pitch, rig.roll, () => {
             local(0, -0.223 * k, 0, 0, 0, 0, () => {
               const wreck = (side ? sim.s_hp : sim.u_hp) <= 0;
-              instance(rig, hq?.rover.body ?? (wreck ? models.wreck : models.rovers[side]), k);
+              rig.chassis = instance(rig, hq?.rover.body ?? (wreck ? models.wreck : models.rovers[side]), k);
               if (hq) {
                 instance(rig, hq.rover.canopy, k, k, rig.transparent);
                 local(...scale(hq.rover.lidar.pivot, k), wreck ? 0 : t * 5, 0, 0, () => instance(rig, hq.rover.lidar, k));
@@ -4187,8 +4267,8 @@ void main(){
                   rig.spin, (-s * PI) / 2, () => instance(rig, models.wheels, k));
           }
           const hp = side ? sim.s_hp : sim.u_hp;
-          if (hp < 35)
-            point(rig, pos(0, 0.46, 0.33), amber, (1 - hp / 35) * (1.45 + 0.27 * sin(t * 17)), 1.1);
+          if (hp < 40)
+            point(rig, pos(0, 0.46, 0.33), amber, (1 - hp / 40) * (1.45 + 0.27 * sin(t * 17)), 1.1);
         });
       }
       function pylon(rig, o, side) {
@@ -4419,15 +4499,16 @@ void main(){
         spriteCount = 0;
         const hp = side ? sim.s_hp : sim.u_hp;
         const fx = sin(rig.yaw), fz = cos(rig.yaw);
-        const nozzle = sim.veh ? .07 : .31;
-        const x = r.x + nozzle * fx, z = r.y + nozzle * fz;
-        const burn = sim.veh ? rig.altitude + .02 : .29;
         if (hp < 70) {
+          const m = rig.chassis, size = sim.veh ? .35 : 1;
+          const k = hypot(m[0], m[1], m[2]);
+          const engine = (i) => m[12+i] + (m[4+i] * (sim.veh ? .02 : .29) + m[8+i] * (sim.veh ? .07 : .31)) / k;
+          const x = engine(0), burn = engine(1), z = engine(2);
           const severity = 1 - hp / 70;
           rig.emission = (rig.emission ?? 1) + dt * (9 + 10 * severity);
           while (rig.emission >= 1) {
             rig.emission--;
-            const offset = (Math.random() - 0.5) * 0.24;
+            const offset = (Math.random() - 0.5) * 0.24 * size;
             smoke.push({
               side, x: x + fz * offset, z: z - fx * offset, y: burn + .05,
               vx: r.vx * 0.64, vz: r.vy * 0.64, rise: 0.8 + Math.random() * 0.45,
@@ -4438,18 +4519,22 @@ void main(){
           const depth = (p) => p.x * view.forward[0] + p.y * view.forward[1] + p.z * view.forward[2];
           puffs.sort((a, b) => depth(b) - depth(a));
           for (const p of puffs) {
-            const f = p.age / p.life, radius = 0.135 + f * 0.49;
+            const f = p.age / p.life, radius = 0.135 * size + f * 0.49;
             const alpha = min(1, f * 12) * (1 - f) ** 1.45 * (0.52 + 0.58 * severity);
             sprite(0, p.x, p.y, p.z, radius, radius * 1.13, alpha, p.age, p.seed);
           }
-          if (hp < 35) {
+          if (hp < 40) {
             for (let i = 0; i < 8; i++) {
               const f = (t * (1.55 + 0.12 * i) + i * 0.37) % 1;
-              const offset = 0.135 * sin(i * 4) + 0.035 * sin(t * 7 + i);
-              const height = (0.14 + (1 - hp / 35) * 0.117) * (1 + 0.25 * cos(i * 7 + t * 13));
+              const offset = size * (.12 * sin(i * 4) + .025 * sin(t * 7 + i));
+              const height = size * (0.14 + (1 - hp / 40) * 0.117) * (1 + 0.25 * cos(i * 7 + t * 13));
               const px = x + fz * offset, pz = z - fx * offset, y = burn + height * (0.59 + f);
-              const drift = 0.055 + 0.04 * f;
-              sprite(1, px, y, pz, 0.16 - f * 0.06, height, sin(PI * f), f, i * 9.15,
+              const drift = size * (.009 + .018 * f);
+              const ember = burn + size * f * (.6 + .24 * sin(i * 7));
+              const ex = px + size * f * .09 * sin(t * 8 + i);
+              sprite(2, ex, ember, pz, .004, 0, sin(PI*f) * (.65 + .35*sin(t*27+i)), 0, 0,
+                ex, ember - .026 * size, pz);
+              sprite(1, px, y, pz, size * (.16 - f * .06), height, sin(PI * f), f, i * 9.15,
                 px + (sim.wx - r.vx) * drift, y, pz + (sim.wy - r.vy) * drift);
             }
           }
@@ -4464,6 +4549,36 @@ void main(){
           gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuffer);
           gl.bufferData(gl.ARRAY_BUFFER, sprites.subarray(0, spriteCount * 12), gl.STREAM_DRAW);
         }
+      }
+      function waypoint(rig, t) {
+        if (!Array.isArray(sim.goal) || sim.goal.length < 2) return;
+        const [x, z] = sim.goal, y = sim.veh ? 3 : .04;
+        const pulse = .5 + .5 * sin(t * 3);
+        const holo = (color, alpha) => mat(...color, .4, 0, alpha, 10);
+        const ice = [.05, 2.4, 3.8], sun = [3.6, 1.68, .055];
+        point(rig, [x, .52, z], amber, .75 + .4 * pulse, 2.3);
+        local(x, 0, z, t * .8, 0, 0, () => {
+          annulus(0, 0, 1.48, .11, holo(sun, .94), .04, 48, 4);
+          annulus(0, 0, .84 + pulse * .27, .067, holo(ice, .86), .04, 48);
+          annulus(0, 0, .52, .08, holo(sun, .9), .04, 32);
+          if (sim.veh) {
+            cylinder(0, 1.52, 0, .024, 2.96, holo(ice, .85), 8);
+            annulus(0, 0, .74, .065, holo(ice, .9), y, 32, 4);
+          }
+          cylinder(0, y + 1.38, 0, .32, 2.76, holo(ice, .028 + pulse * .018), 12, .12);
+          const mid = y + 1.26 + pulse * .15;
+          const rim = circle(0, mid, 0, .55, 4);
+          const top = pos(0, mid + .64, 0), tip = pos(0, mid - .94, 0);
+          const edge = holo(sun, 1);
+          for (let i = 0; i < 4; i++) {
+            const a = rim[i], b = rim[(i+1)%4];
+            face(a, b, top, null, holo(i % 2 ? sun : amber, .44));
+            face(b, a, tip, null, holo(i % 2 ? cyan : amber, .48));
+            const p = [.55 * sin(i * PI/2), mid, .55 * cos(i * PI/2)];
+            rod(p, [0, mid + .64, 0], .038, edge);
+            rod(p, [0, mid - .94, 0], .038, edge);
+          }
+        });
       }
       function buildDynamic(rig, side, r, t, dt, pose) {
         rig.instances.length = rig.crates.length = 0;
@@ -4502,6 +4617,7 @@ void main(){
             if (z > r*.55) rod([x,.016,y],[x,z-r*.55,y],.009,mat(...col,.4,0,.39,10));
           });
         } else trajectory(rig, r, side, t);
+        waypoint(rig, t);
         for (const ring of rings) {
           if (ring.side !== side && ring.side !== -1) continue;
           const f = ring.age / 0.74,
@@ -4521,9 +4637,6 @@ void main(){
           for (const sign of [-1, 1]) point(rig, [x, 0.7, sign * (halfZ - 0.32)], amber, 0.94, 3.1);
         for (const z of [-bay.depth / 3, 0, bay.depth / 3])
           for (const sign of [-1, 1]) point(rig, [sign * (halfX - 0.32), 0.7, z], amber, 0.86, 3.1);
-        if (Array.isArray(sim.goal) && sim.goal.length >= 2) {
-          annulus(num(sim.goal[0]), num(sim.goal[1]), 0.268, 0.016, glow(white, 1.18), 0.011, 36, 3);
-        }
         batch.upload(true);
         rig.fx.upload(true);
       }
@@ -4905,7 +5018,7 @@ void main(){
           // Compensate the critical spring's steady-state lag (2/rate) so a
           // fast lateral pass or dive doesn't leave the vehicle out of frame.
           const follow = rig.follow, rate = 4.2, lead = 2 / rate;
-          yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rate, dt);
+          yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), rig.manual ? 16 : rate, dt);
           pitch = spring(follow.pitch, tilt, rate, dt);
           const vz = (side ? sim.s_hp : sim.u_hp) <= 0 ? 0 : r.vz;
           const drift = [
@@ -4957,8 +5070,11 @@ void main(){
         function actors(shader) {
           for (const { mesh, model } of rig.instances) {
             if (shader === depth && mesh === models.rings[side]) continue;
+            const chassis = shader === pbr && model === rig.chassis;
+            if (chassis) pbr.float('uDamage', clamp(1 - (side ? sim.s_hp : sim.u_hp) / 100, 0, 1));
             shader.matrix('model', model);
             mesh.draw();
+            if (chassis) pbr.float('uDamage', 0);
           }
           shader.matrix('model', identity);
         }
@@ -5232,6 +5348,7 @@ void main(){
           cloudDrift[1] += dt * (.007 + .018 * cloudCover);
           if (sim.cond) updateWeather(now * .001);
           const pose = renderPose(now, dt);
+          for (const rig of rigs) rig.manual = free;
           if (sim.veh) {
             aerialKit ??= buildAerialKit();
             fly(rigs[0], pose.unfiltered, 0, dt, now*.001);
@@ -5239,6 +5356,13 @@ void main(){
           } else {
             steerRover(rigs[0], pose.unfiltered, 0, dt);
             steerRover(rigs[1], pose.shield, 1, dt);
+          }
+          // A single world-space command drives both sides. Ease the other nose
+          // into alignment if their courses diverged before taking control.
+          if (free) {
+            const side = driverSide(), other = rigs[1 - side];
+            if ((side ? sim.u_hp : sim.s_hp) > 0)
+              other.yaw += wrapAngle(rigs[side].yaw - other.yaw) * (1 - exp(-dt * 8));
           }
           if (sides.length === 1) {
             const hidden = rigs[1 - sides[0]];
@@ -5266,6 +5390,11 @@ void main(){
       }
       async function command(data) {
         try {
+          if (data.reset || data.scenario != null || data.vehicle != null) {
+            resetGoals();
+            // The bridge forwards drive last, renewing FREE in the same reset packet batch.
+            if (free) data = { ...data, drive: [0, 0, 0] };
+          }
           if (offline) throw Error();
           const response = await fetch('/api/cmd', {
             method: 'POST',
@@ -5295,15 +5424,17 @@ void main(){
       }
       // Both simulations receive one world vector. In SPLIT, drive from the shield cockpit.
       const driverSide = () => viewport === 2 ? 0 : 1;
-      let steering = 0, throttle = 0, brakeTimer;
-      // Curvature at low speed, traction-limited yaw at speed (a = v * omega).
+      const manualYawRate = 2.2;
+      let steering = 0, throttle = 0, lastDrive = -Infinity;
+      function setFree(enabled) {
+        if (enabled === free) return;
+        free = enabled;
+        select('#control', +free);
+        if (free) sendDrive();
+        else releaseKeys(); // Brake if moving, then let the plant lease expire.
+      }
       function driveLimit() {
         return min(8, (sim.scen === 5 ? 7.2 : 12) * sim.mu);
-      }
-      function desiredTurn(forward) {
-        const speed = abs(forward);
-        if (speed < 0.1) return 0;
-        return steering * Math.sign(forward) * min((speed - 0.1) * 1.25, 1.95, driveLimit() * 0.82 / speed);
       }
       let sendingDrive = false, driveChanged = false;
       async function sendDrive() {
@@ -5313,21 +5444,24 @@ void main(){
           return;
         }
         sendingDrive = true;
+        lastDrive = performance.now();
         const side = driverSide(), yaw = rigs[side].yaw;
         // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
         const fx = sin(yaw), fz = cos(yaw);
-        if (sim.veh === 1) {
+        if (!held.size) drive = [0, 0, 0];
+        else if (sim.veh === 1) {
           const climb = Number(held.has('q') || held.has('Q')) - Number(held.has('e') || held.has('E'));
-          const weight = 6 / max(1, hypot(throttle, steering, climb));
-          drive = [(fx * throttle + fz * steering) * weight, (fz * throttle - fx * steering) * weight, climb * weight];
+          const strafe = Number(held.has('arrowleft')) - Number(held.has('arrowright'));
+          const weight = 6 / max(1, hypot(throttle, strafe, climb));
+          drive = [(fx * throttle + fz * strafe) * weight, (fz * throttle - fx * strafe) * weight, climb * weight];
         } else {
           const r = side ? sim.shield : sim.unfiltered;
           const forward = r.vx * fx + r.vy * fz;
           const slip = r.vx * fz - r.vy * fx;
           const limit = driveLimit(), corner = limit * 0.9;
-          const lateral = clamp(forward * desiredTurn(forward) - slip * 5, -corner, corner);
+          const lateral = clamp(forward * rigs[side].turnRate - slip * 5, -corner, corner);
           const thrust = throttle * min(throttle * forward < 0 ? 7.5 : 6, sqrt(limit * limit - lateral * lateral));
-          drive = held.size ? [fx * thrust + fz * lateral, fz * thrust - fx * lateral] : [0, 0];
+          drive = [fx * thrust + fz * lateral, fz * thrust - fx * lateral];
         }
         await command({ drive });
         sendingDrive = false;
@@ -5339,12 +5473,11 @@ void main(){
       function updateDrive() {
         const keys = Array.from(held).map((k) => keyMap[k] || k.toUpperCase());
         all('#drive kbd').forEach((k) => k.classList.toggle('on', keys.includes(k.textContent)));
-        steering = Number(keys.includes('A')) - Number(keys.includes('D'));
+        const turns = sim.veh ? Array.from(held, (k) => k.toUpperCase()) : keys;
+        steering = Number(turns.includes('A')) - Number(turns.includes('D'));
         throttle = Number(keys.includes('W')) - Number(keys.includes('S'));
-        clearTimeout(brakeTimer);
-        sendDrive();
-        // A zero drive invokes the plant's independent velocity brakes. Let its manual lease expire.
-        if (!held.size) brakeTimer = setTimeout(sendDrive, 125);
+        if (held.size && !free) setFree(true);
+        else sendDrive();
       }
       function releaseKeys() {
         if (held.size) {
@@ -5353,7 +5486,7 @@ void main(){
         }
       }
       setInterval(() => {
-        if (held.size && !sendingDrive) sendDrive();
+        if (free && !sendingDrive && (held.size || performance.now() - lastDrive >= 1450)) sendDrive();
       }, 50);
       for (const k of all('#drive kbd')) {
         k.onpointerdown = (e) => {
@@ -5375,7 +5508,6 @@ void main(){
       $('#respawn').onclick = $('#reset').onclick = () => {
         stopDemo();
         releaseKeys();
-        clearTimeout(brakeTimer);
         driveChanged = false;
         command({ reset: 1 });
         smoke.length = rings.length = sparks.length = 0;
@@ -5406,7 +5538,8 @@ void main(){
         else if (k === 'h') toggleZen();
         else if (cycle) setCamera((cameras.indexOf(camera) + 1) % cameras.length);
         else if (k === ' ') drop();
-        else if (k === 'm') toggleAudio();
+        else if (k === 'm') setFree(!free);
+        else if (k === 'u') toggleAudio();
         else if (['+', '=', '-'].includes(k)) {
           statusGPU.exposure = clamp(statusGPU.exposure * (k === '-' ? 0.9 : 1 / 0.9), 0.35, 2.5);
           notice('Exposure · ' + statusGPU.exposure.toFixed(2));
@@ -5553,7 +5686,8 @@ void main(){
           ...statusGPU,
           camera,
           live: fresh,
-          drive: [...drive],
+          drive: [...drive], free, goals: { ...goals },
+          yaw: rigs[driverSide()].yaw, chaseYaw: rigs[driverSide()].camera?.yaw,
           muted,
           demo: !!demoTimer,
           receiptCount: $('#receiptsCount').textContent,
