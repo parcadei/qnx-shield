@@ -4804,7 +4804,7 @@ void main(){
           rig.reverse = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw) < -.01;
         } else {
           rig.reverse = false;
-          const turn = authority * clamp(wrapAngle(course - rig.yaw) * 9, -5.5, 5.5);
+          const turn = authority * clamp(wrapAngle(course - rig.yaw) * 7, -3.2, 3.2);
           rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
           rig.yaw += rig.turnRate * dt;
           const wheelbase = hq ? hq.rover.wheelFL.pivot[2] * 2 * hq.roverScale : .836 * visualScale;
