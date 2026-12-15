@@ -60,6 +60,10 @@ static inline double shield_gate_axis(int i, double y, double z,
 #define SHIELD_VEHICLE_ROVER    0u
 #define SHIELD_VEHICLE_DRONE    1u
 #define SHIELD_PATROL_INSET    2.0   /* clear perimeter lane for moving hazards */
+#define SHIELD_FLIGHT_SPEED     15.0
+#define SHIELD_FLIGHT_ACCEL     15.0
+#define SHIELD_CLIMB_ACCEL      12.0
+#define SHIELD_FLIGHT_LABEL     "DRONE_FLIGHT"
 #define SHIELD_COLLAB_SPEED     8.0
 #define SHIELD_CAGED_SPEED      12.0
 #define SHIELD_AIR_DROP_HEIGHT  (SHIELD_HANGAR_HEIGHT + 9.0)

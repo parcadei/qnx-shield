@@ -71,6 +71,7 @@ typedef struct {
     double arena_half_w;      /* arena x in [-arena_half_w, +arena_half_w] */
     double arena_half_h;      /* arena y in [-arena_half_h, +arena_half_h] */
     double robot_radius;      /* physical robot radius (m)                 */
+    double flight_speed_mps;  /* signed flight-only override, zero otherwise */
     double max_speed_mps;     /* hard velocity ceiling (m/s)               */
     double max_accel_mps2;    /* hard actuator acceleration ceiling (m/s^2)*/
     double safety_margin_m;   /* extra radial safety margin (m)            */

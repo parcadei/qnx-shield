@@ -79,7 +79,6 @@
       h2,
       .status,
       .readout,
-      #legend,
       #caption,
       .summary li {
         display: flex;
@@ -110,7 +109,6 @@
       .micro,
       kbd,
       .readout,
-      #legend,
       #feed,
       .health,
       #caption small,
@@ -378,7 +376,7 @@
       }
       .wing {
         top: calc(var(--gap) + 158px);
-        width: calc(clamp(241px, 18.4vw, 282px) + var(--hud-extra, 0px));
+        width: clamp(241px, 18.4vw, 282px);
         padding: 15px;
         max-height: calc(100vh - 338px);
         overflow: auto;
@@ -387,7 +385,6 @@
         border-radius: 13px;
       }
       #kernel {
-        --hud-extra: 40px;
         left: var(--gap);
       }
       #proofs {
@@ -431,7 +428,7 @@
         color: var(--mint);
         font-size: 12px;
       }
-      #chart {
+      .trace {
         width: 100%;
         height: 49px;
         display: block;
@@ -440,23 +437,6 @@
           linear-gradient(#b7dcff11 1px, transparent 1px) 0 0/100% 17px,
           linear-gradient(90deg, #b7dcff0e 1px, transparent 1px) 0 0/25% 100%;
         stroke-width: 1.6;
-      }
-      #legend {
-        justify-content: space-between;
-        color: var(--mint);
-        font-size: 10px;
-      }
-      #legend span:before {
-        content: '';
-        display: inline-block;
-        background: currentColor;
-        width: 11px;
-        height: 2px;
-        vertical-align: middle;
-        margin-right: 5px;
-      }
-      #legend span + span {
-        color: var(--gold);
       }
       #ham {
         border-block: 1px solid var(--edge);
@@ -740,7 +720,7 @@
           display: none;
         }
         .wing {
-          width: calc(221px + var(--hud-extra, 0px));
+          width: 221px;
           padding: 11px;
         }
         .status {
@@ -760,7 +740,7 @@
           padding: 8px 0;
           margin: 9px 0;
         }
-        #chart {
+        .trace {
           height: 38px;
         }
         #feed {
@@ -798,7 +778,7 @@
           padding-inline: 7px;
         }
         .wing {
-          width: calc(202px + var(--hud-extra, 0px));
+          width: 202px;
         }
         .summary li {
           padding: 5px 0;
@@ -876,9 +856,6 @@
         #median {
           font-size: 10px;
         }
-        #legend {
-          gap: 4px;
-        }
         .summary {
           margin: 5px 0;
         }
@@ -890,7 +867,7 @@
           height: 30px;
           background: #182637;
         }
-        #chart {
+        .trace {
           height: 32px;
         }
         #kernel h2,
@@ -908,9 +885,6 @@
         h2 {
           font-size: 10px;
           gap: 4px;
-        }
-        #legend {
-          flex-wrap: wrap;
         }
         #weather {
           background: #111e2d;
@@ -1049,7 +1023,7 @@
         .overview h2 {
           margin-bottom: 6px;
         }
-        .overview #chart {
+        .overview .trace {
           height: 34px;
           margin: 4px 0;
         }
@@ -1080,7 +1054,7 @@
         .overview h2 {
           margin-bottom: 3px;
         }
-        .overview #chart {
+        .overview .trace {
           height: 27px;
         }
         .overview #ham {
@@ -1265,7 +1239,7 @@
           background: linear-gradient(135deg,#1b2934e6,#0c141ed9);
         }
         .aerial h2 { margin-bottom: 5px; font-size: 11px; }
-        .aerial #chart { height: 28px; margin: 4px 0; }
+        .aerial .trace { height: 28px; margin: 4px 0; }
         .aerial #ham { padding: 5px 0; margin: 6px 0; }
         .aerial #feed { font-size: 10px; height: 30px; line-height: 15px; margin-top: 3px; }
         .aerial .summary { margin: 4px 0 6px; }
@@ -1273,8 +1247,7 @@
         .aerial #inspect { height: 25px; font-size: 11px; }
         .aerial .badge { top: calc(var(--gap) + 71px); }
         .aerial .label { font-size: 11px; padding: 8px 11px; gap: 7px; }
-        .aerial:not(.single):has(#kernel:not([hidden])) #raw { left: 32%; }
-        .aerial:not(.single):has(#proofs:not([hidden])) #protected { left: 68%; }
+        .aerial:not(.single):has(#proofs:not([hidden])) #protected { left: 66%; }
         .aerial #kernel:not([hidden]) ~ #rawAlt,
         .aerial #proofs:not([hidden]) ~ #shieldAlt { top: 44%; height: 22%; }
       }
@@ -1293,6 +1266,49 @@
         .altimeter { height: 20%; top: 43%; width: 7px; font-size: 8px; }
         .altimeter b { font-size: 9px; padding: 2px; }
       }
+      body .wing.kernelCard {
+        --accent: var(--gold);
+        padding: 9px 11px;
+        width: min(46vw, 245px);
+        border-top: 2px solid var(--accent);
+        border-left-color: #ed774f99;
+        font: 500 11px/16px var(--mono);
+        color: #cbdbe9;
+        max-height: min(236px, 35vh);
+      }
+      #shieldKernel { --accent: var(--mint); right: var(--gap); border-left-color: var(--edge); border-right-color: #62fbc799; }
+      .kernelCard h2 { color: var(--accent); font-size: 11px; letter-spacing: 0; margin: 0 0 3px; gap: 2px; }
+      .kernelCard .readout { font: inherit; justify-content: space-between; gap: 3px; }
+      .kernelCard b { color: var(--accent); }
+      .kernelCard .trace { height: 30px; margin: 3px 0; fill: none; }
+      .trace path { vector-effect: non-scaling-stroke; }
+      .kernelCard #ham { margin: 4px 0; padding: 3px 0; }
+      .kernelCard #feed { height: 30px; margin-top: 2px; font: 10px/15px var(--mono); }
+      #shieldKernel:not([hidden]) ~ #shieldAlt { top: 49%; height: 19%; }
+      #shieldKernel:not([hidden]) ~ #proofs:not([hidden]) ~ #shieldAlt { display: none; }
+      @media (max-width: 1179px), (max-height: 740px) {
+        #shieldKernel:not([hidden]) ~ #shieldAlt { display: none; }
+      }
+      #shieldKernel:not([hidden]) ~ #proofs {
+        top: var(--below-kernel);
+        max-height: max(50px, calc(var(--dock-top) - var(--below-kernel) - 12px));
+      }
+      @media (min-width: 1180px) and (min-height: 700px) {
+        body .wing.kernelCard { top: calc(var(--gap) + 75px); }
+        body:not(.single):has(#kernel:not([hidden])) #raw { left: calc(25% + 132px); }
+        body:not(.single):has(#shieldKernel:not([hidden])) #protected { left: calc(75% - 132px); }
+        body:not(.single):has(#toggleK[aria-pressed="true"]) .label {
+          font-size: clamp(10px, .8vw, 12px);
+          letter-spacing: .02em;
+          padding-inline: 9px;
+          gap: 6px;
+        }
+      }
+      @media (max-width: 1179px), (max-height: 699px) {
+        body .wing.kernelCard { top: var(--below-badges); max-height: min(29vh, 220px); }
+      }
+      #driveSpeed { margin-left: 5px; min-width: 8ch; text-align: right; font: 600 12px var(--mono); color: var(--mint); }
+      .aerial #drive { padding-inline: 7px; gap: 2px; flex-wrap: nowrap; }
     </style>
   </head>
   <body>
@@ -1316,7 +1332,7 @@
         <nav id="views" class="group" aria-label="Viewport" title="Cycle view · F"></nav>
       </div>
       <div class="row">
-        <button id="toggleK" aria-controls="kernel" aria-pressed="false"><kbd>K</kbd>KERNEL</button
+        <button id="toggleK" aria-controls="kernel shieldKernel" aria-pressed="false"><kbd>K</kbd>KERNEL</button
         ><button id="toggleP" aria-controls="proofs" aria-pressed="false"><kbd>P</kbd>PROOFS</button
         ><button id="sound" aria-pressed="false" aria-label="Toggle audio" title="Audio · U"></button>
       </div>
@@ -1331,27 +1347,26 @@
         <button id="respawn" aria-keyshortcuts="r">Respawn [R]</button>
       </section>
     </div>
-    <aside id="kernel" class="wing glass" hidden>
-      <h2>
-        <span data-icon="pulse"></span>KERNEL HUD<button data-close="K" aria-label="Hide kernel HUD">−</button>
-      </h2>
-      <div class="readout"><span class="micro">LATENCY / JITTER</span><span id="median">p50 — µs</span></div>
-      <svg
-        id="chart"
-        viewBox="0 0 240 52"
-        preserveAspectRatio="none"
-        aria-label="Solve time and scheduling jitter in microseconds"
-      >
-        <text id="emptyChart" x="120" y="30" text-anchor="middle" stroke="none" fill="#acbbc9" font-size="11">
-          Awaiting samples
-        </text>
+    <aside id="kernel" class="wing glass kernelCard" hidden>
+      <h2>UNFILTERED · SCHED_RR 10r<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
+      <div>PRIORITY 10r · UNPROTECTED</div>
+      <div class="readout">WAKE JITTER <b id="rrTime">— µs</b></div>
+      <svg class="trace" viewBox="0 0 240 52" preserveAspectRatio="none" aria-label="10r peak wake delay in microseconds">
         <path id="jitter" stroke="var(--gold)" />
+      </svg>
+      <div class="readout">CBF: BYPASSED <b id="rawSpeed">— m/s</b></div>
+      <div class="readout">WARRANT: NONE <b id="impacts">— IMPACTS</b></div>
+    </aside>
+    <aside id="shieldKernel" class="wing glass kernelCard" hidden>
+      <h2>QNX-SHIELD · SCHED_FIFO 50f<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
+      <div title="Launch priority; QNX IPC may inherit the caller’s priority">PRIORITY 50f · /dev/cbf_shield</div>
+      <div class="readout">SOLVE TIME <b id="median">p50 — µs</b></div>
+      <svg class="trace" viewBox="0 0 240 52" preserveAspectRatio="none" aria-label="Median solver latency in microseconds">
         <path id="solve" stroke="var(--mint)" />
       </svg>
-      <div id="legend">
-        <span title="Solve latency · µs">50r flat</span><span title="Scheduling jitter · p99 µs">10r CPU bomb</span>
-      </div>
-      <div id="ham" class="readout">HAM PID — · — Restarts</div>
+      <div class="readout">CBF CLAMPS <b id="clampCount">—</b></div>
+      <div class="readout"><span id="warrant">WARRANT: —</span><b id="shieldSpeed">— m/s</b></div>
+      <div id="ham">HAM PID — · — Restarts</div>
       <div class="micro">slog2 · EVENT FEED</div>
       <div id="feed" role="log"></div>
     </aside>
@@ -1373,9 +1388,10 @@
         <div id="drive" title="Rover: WASD / Arrows drive · Drone: Arrows move/strafe, A/D turn, Q/E rise/fall">
           <span class="ground" title="↑ ↓ Drive · ← → Turn">↑↓←→</span>
           <span class="flight" title="↑ ↓ Fly forward / back · ← → Strafe">↑↓←→</span>
-          <kbd title="Forward">W</kbd><kbd title="Reverse">S</kbd>
+          <kbd title="Accelerate">W</kbd><kbd title="Brake / reverse">S</kbd>
           <kbd class="keyPair" title="Turn left">A</kbd><kbd title="Turn right">D</kbd>
           <kbd class="flight keyPair" title="Rise">Q</kbd><kbd class="flight" title="Descend">E</kbd>
+          <output class="flight" id="driveSpeed">— m/s</output>
         </div>
         <button id="drop"><span data-icon="cube"></span>Drop 3D Crate<kbd>Space</kbd></button>
         <div class="sep"></div>
@@ -1531,6 +1547,7 @@
         select('#views', index);
         document.body.classList.toggle('single', sides.length === 1);
         $('#divider').hidden = sides.length === 1;
+        syncKernel();
         $('#raw').hidden = !sides.includes(0);
         $('#protected').hidden = !sides.includes(1);
       }
@@ -1545,14 +1562,21 @@
       select('#vehicles', 0);
       buttons('#views', views, setViewport);
       setViewport(0);
-      function toggleWing(key) {
-        const b = $('#toggle' + key),
-          w = document.getElementById(b.getAttribute('aria-controls'));
-        w.hidden = !w.hidden;
-        b.setAttribute('aria-pressed', String(!w.hidden));
+      function syncKernel() {
+        const active = $('#toggleK').getAttribute('aria-pressed') === 'true';
+        $('#kernel').hidden = !active || !sides.includes(0);
+        $('#shieldKernel').hidden = !active || !sides.includes(1);
       }
-      for (const k of ['K', 'P'])
-        $('#toggle' + k).onclick = $('[data-close="' + k + '"]').onclick = () => toggleWing(k);
+      for (const key of ['K', 'P']) {
+        const button = $('#toggle' + key);
+        button.onclick = () => {
+          const open = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(open));
+          if (key === 'K') syncKernel();
+          else $('#proofs').hidden = !open;
+        };
+        for (const close of all('[data-close="' + key + '"]')) close.onclick = button.onclick;
+      }
       buttons('#cameras', cameras, (i) => setCamera(i), ['iso', 'chase', 'orbit']);
       buttons('#missions', missions, (i) => {
         select('#missions', i);
@@ -1912,33 +1936,37 @@
           });
         }
       }
+      let rrPeak = 0;
+      function resetChart() {
+        historyUS.length = lastChart = rrPeak = 0;
+        for (const path of all('.trace path')) path.removeAttribute('d');
+        $('#median').textContent = 'p50 — µs';
+        $('#rrTime').textContent = '— µs';
+      }
       function updateChart(stats) {
-        if (![stats.p50_ns, stats.solve_ns, stats.jitter_p99_ns].some((v) => v != null)) return;
+        rrPeak = max(rrPeak, num(stats.rr_ns) / 1000);
         if (historyUS.length && performance.now() - lastChart < 85) return;
-        $('#emptyChart').style.display = 'none';
         lastChart = performance.now();
-        historyUS.push([
-          num(stats.solve_ns, stats.p50_ns || 0) / 1000,
-          num(stats.jitter_p99_ns, stats.jitter_p50_ns || 0) / 1000,
-        ]);
+        const speed = (r) => hypot(r.vx, r.vy, sim.veh ? num(r.vz) : 0).toFixed(1) + ' m/s';
+        $('#driveSpeed').textContent = speed(driverSide() ? sim.shield : sim.unfiltered);
+        $('#shieldSpeed').textContent = speed(sim.shield);
+        $('#rawSpeed').textContent = speed(sim.unfiltered);
+        $('#impacts').textContent = num(sim.unfiltered.hits) + ' IMPACTS';
+        $('#clampCount').textContent = num(stats.clamps);
+        $('#warrant').textContent = 'WARRANT: ' + (stats.w_ok > 0 ? 'VERIFIED' : '—');
+        const median = num(stats.p50_ns) / 1000;
+        $('#median').textContent = 'p50 ' + median.toFixed(2) + ' µs';
+        $('#rrTime').textContent = (stats.rr_ns == null ? '—' : rrPeak.toFixed(1)) + ' µs';
+        historyUS.push([median, rrPeak]);
+        rrPeak = 0;
         if (historyUS.length > 80) historyUS.shift();
-        const peak = Math.log1p(max(0.01, ...historyUS.flat()));
-        ['solve', 'jitter'].forEach((id, j) =>
-          $('#' + id).setAttribute(
-            'd',
-            historyUS
-              .map(
-                (v, i) =>
-                  (i ? 'L' : 'M') +
-                  (240 - 3 * (historyUS.length - i - 1)) +
-                  ',' +
-                  (49 - (45 * Math.log1p(max(0, v[j]))) / peak).toFixed(1)
-              )
-              .join(' ')
-          )
-        );
-        $('#median').textContent =
-          'p50 ' + (stats.p50_ns == null ? '—' : (num(stats.p50_ns) / 1000).toFixed(2)) + ' µs';
+        // Shared linear scale: preserve the relative magnitude of scheduling spikes.
+        const peak = max(100, ...historyUS.flat());
+        ['solve', 'jitter'].forEach((id, j) => {
+          const path = historyUS.map((v, i) =>
+            (i ? 'L' : 'M') + (239 - 3 * (historyUS.length - i - 1)) + ',' + (49 - 45 * v[j] / peak).toFixed(1));
+          $('#' + id).setAttribute('d', path.join(' '));
+        });
       }
       function requestVehicle(vehicle) {
         // The bridge resets the scenario on every vehicle command, even a redundant one.
@@ -1954,7 +1982,9 @@
         $('#raw .vehicleName').textContent = flying ? 'UNFILTERED DRONE' : 'UNFILTERED AI';
         $('#protected .vehicleName').textContent = flying ? 'QNX-SHIELD AERIAL · QNX 8.0' : 'QNX-SHIELD · QNX 8.0';
         $('#wreckTitle').textContent = flying ? 'UNFILTERED DRONE DESTROYED' : 'UNFILTERED AI DESTROYED';
-        $('#drive').title = 'W/S forward & reverse · A/D turn' + (flying ? ' · ←/→ strafe · Q/E rise & fall' : '');
+        $('#drive').title = flying ? 'W/S accelerate & brake through reverse · A/D yaw · ↑↓←→ move & strafe · Q/E rise & fall'
+          : 'W/S forward & reverse · A/D turn';
+        resetChart();
         conditions = flying ? airConditions : groundConditions;
         all('#weather button').forEach((b, i) => {
           b.innerHTML = icon((flying ? ['sun', 'wind', 'down'] : ['sun', 'wet', 'storm'])[i]) + conditions[i];
@@ -1962,7 +1992,7 @@
         });
         held.clear();
         driveChanged = false;
-        steering = throttle = 0;
+        airSpeed = steering = throttle = 0;
         drive = flying ? [0, 0, 0] : [0, 0];
         all('#drive kbd').forEach((k) => k.classList.remove('on'));
         for (const rig of rigs) {
@@ -5154,20 +5184,31 @@ void main(){
         bottomEdge = 0.82;
       const wingWidths = [0, 0];
       function measureHUD() {
-        const wings = [$('#kernel'), $('#proofs')].map((w) => w.getBoundingClientRect());
-        wingWidths[0] = wings[0].width;
-        wingWidths[1] = wings[1].width;
         const badges = all('.badge').map((b) => b.getBoundingClientRect().bottom);
+        const dockTop = $('#dock').getBoundingClientRect().top || innerHeight;
+        document.body.style.setProperty('--below-badges', max(...badges) + 8 + 'px');
+        const raw = $('#kernel').getBoundingClientRect(), shield = $('#shieldKernel').getBoundingClientRect();
+        const proof = $('#proofs');
+        proof.style.setProperty('--below-kernel', shield.bottom + 8 + 'px');
+        proof.style.setProperty('--dock-top', dockTop + 'px');
+        const drawer = proof.getBoundingClientRect();
+        const right = {
+          width: max(shield.width, drawer.width),
+          bottom: max(shield.bottom, drawer.bottom),
+          inset: max(shield.width ? innerWidth - shield.left : 0, drawer.width ? innerWidth - drawer.left : 0),
+        };
+        wingWidths[0] = raw.width;
+        wingWidths[1] = right.width;
         const banner = $('#wreck').style;
         // On narrow screens the instrument panels occupy nearly a full half-view.
         const stacked = innerWidth <= 760;
-        const panelBottom = stacked ? max(wings[0].bottom, sides.length === 1 ? wings[1].bottom : 0) : 0;
+        const panelBottom = stacked ? max(raw.bottom, sides.length === 1 ? right.bottom : 0) : 0;
         banner.setProperty('--badge-bottom', max(...badges, panelBottom) + 10 + 'px');
-        banner.setProperty('--inset', (stacked ? 0 : wings[0].right) + 'px');
-        banner.setProperty('--right-inset', (!stacked && wings[1].width ? innerWidth - wings[1].left : 0) + 'px');
-        const top = max(...badges, ...wings.map((w) => w.bottom));
+        banner.setProperty('--inset', (stacked ? 0 : raw.right) + 'px');
+        banner.setProperty('--right-inset', (stacked ? 0 : right.inset) + 'px');
+        const top = max(...badges, raw.bottom, right.bottom);
         topEdge = (top + 8) / innerHeight;
-        bottomEdge = (($('#dock').getBoundingClientRect().top || innerHeight) - 12) / innerHeight;
+        bottomEdge = (dockTop - 12) / innerHeight;
       }
       const hudObserver = new ResizeObserver(measureHUD);
       for (const el of all('.wing, .badge, #dock, body')) hudObserver.observe(el);
@@ -5678,7 +5719,7 @@ void main(){
       // Both simulations receive one world vector. In SPLIT, drive from the shield cockpit.
       const driverSide = () => viewport === 2 ? 0 : 1;
       const manualYawRate = 2.2;
-      let steering = 0, throttle = 0, lastDrive = -Infinity;
+      let airSpeed = 0, steering = 0, throttle = 0, lastDrive = -Infinity;
       function setFree(enabled) {
         if (enabled === free) return;
         free = enabled;
@@ -5697,16 +5738,28 @@ void main(){
           return;
         }
         sendingDrive = true;
-        lastDrive = performance.now();
+        const now = performance.now(), dt = clamp((now - lastDrive) / 1000, 0, .15);
+        lastDrive = now;
         const side = driverSide(), yaw = rigs[side].yaw;
         // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
         const fx = sin(yaw), fz = cos(yaw);
         if (!held.size) drive = [0, 0, 0];
         else if (sim.veh === 1) {
+          const r = side ? sim.shield : sim.unfiltered;
           const climb = Number(held.has('q') || held.has('Q')) - Number(held.has('e') || held.has('E'));
           const strafe = Number(held.has('arrowleft')) - Number(held.has('arrowright'));
-          const weight = 6 / max(1, hypot(throttle, strafe, climb));
-          drive = [(fx * throttle + fz * strafe) * weight, (fz * throttle - fx * strafe) * weight, climb * weight];
+          const move = Number(held.has('arrowup')) - Number(held.has('arrowdown'));
+          // Ramp signed target velocity through zero. Arrows redirect that speed;
+          // from hover they start at a maneuvering pace.
+          airSpeed = clamp(airSpeed + throttle * dt * 16, -15, 15);
+          const pace = throttle ? abs(airSpeed) : max(6, hypot(r.vx, r.vy));
+          const norm = max(1, hypot(move, strafe));
+          const forward = move || strafe ? move * pace / norm : throttle ? airSpeed : 0;
+          const across = strafe * pace / norm;
+          const ax = 5 * (fx * forward + fz * across - r.vx);
+          const ay = 5 * (fz * forward - fx * across - r.vy);
+          const scale = 15 / max(15, hypot(ax, ay));
+          drive = [ax * scale, ay * scale, clamp(5 * (climb * 12 - num(r.vz)), -12, 12)];
         } else {
           const r = side ? sim.shield : sim.unfiltered;
           const forward = r.vx * fx + r.vy * fz;
@@ -5724,14 +5777,17 @@ void main(){
         }
       }
       function updateDrive() {
-        const keys = Array.from(held).map((k) => keyMap[k] || k.toUpperCase());
-        const lit = sim.veh
-          ? Array.from(held, (k) => (k === 'arrowup' ? 'W' : k === 'arrowdown' ? 'S' : k.toUpperCase()))
-          : keys;
+        const lit = Array.from(held, (k) => sim.veh ? k.toUpperCase() : keyMap[k] || k.toUpperCase());
         all('#drive kbd').forEach((k) => k.classList.toggle('on', lit.includes(k.textContent)));
-        const turns = sim.veh ? Array.from(held, (k) => k.toUpperCase()) : keys;
-        steering = Number(turns.includes('A')) - Number(turns.includes('D'));
-        throttle = Number(keys.includes('W')) - Number(keys.includes('S'));
+        steering = Number(lit.includes('A')) - Number(lit.includes('D'));
+        const input = Number(lit.includes('W')) - Number(lit.includes('S'));
+        if (sim.veh && input && !throttle) {
+          const side = driverSide(), yaw = rigs[side].yaw;
+          const r = side ? sim.shield : sim.unfiltered;
+          airSpeed = r.vx * sin(yaw) + r.vy * cos(yaw);
+          lastDrive = performance.now() - 50;
+        }
+        throttle = input;
         if (held.size && !free) setFree(true);
         else sendDrive();
       }
@@ -5768,10 +5824,7 @@ void main(){
         command({ reset: 1 });
         smoke.length = rings.length = sparks.length = 0;
         shake = 0;
-        historyUS.length = 0;
-        $('#emptyChart').style.display = '';
-        $('#jitter').removeAttribute('d');
-        $('#solve').removeAttribute('d');
+        resetChart();
       };
       window.addEventListener('keydown', (e) => {
         if (dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -5786,7 +5839,7 @@ void main(){
         } else if (motion) {
           held.add(k);
           updateDrive();
-        } else if (k === 'k' || k === 'p') toggleWing(k.toUpperCase());
+        } else if (k === 'k' || k === 'p') $('#toggle' + k.toUpperCase()).click();
         else if (k === 'c' && camera === 'CHASE') recenterChase();
         else if (k === 'v') requestVehicle(1 - sim.veh);
         else if (k === 'r') $('#reset').click();

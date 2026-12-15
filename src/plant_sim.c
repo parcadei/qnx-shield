@@ -642,6 +642,27 @@ static uint64_t now_mono_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
+/* Sample scheduling delay at the planner priority, not the 40r plant's.
+ * Publish peak wake lateness without blocking the control loop. */
+#ifdef __QNX__
+static void *sample_rr(void *arg) {
+    uint64_t *peak = arg;
+    struct sched_param sp = {0};
+    sp.sched_priority = 10;
+    if (pthread_setschedparam(pthread_self(), SCHED_RR, &sp)) return NULL;
+    const struct timespec tick = {0, SHIELD_PERIOD_NS};
+    for (;;) {
+        uint64_t due = now_mono_ns() + SHIELD_PERIOD_NS;
+        if (nanosleep(&tick, NULL)) continue;
+        uint64_t now = now_mono_ns();
+        uint64_t late = now > due ? now - due : 0;
+        uint64_t old = __atomic_load_n(peak, __ATOMIC_RELAXED);
+        while (late > old && !__atomic_compare_exchange_n(peak, &old, late, 0,
+                                                          __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    }
+}
+#endif
+
 static int ipc_filter(int fd, const shield_filter_io_t *io, shield_cmd_reply_t *rep) {
 #ifdef __QNX__
     shield_ipc_msg_t msg;
@@ -719,12 +740,13 @@ static int ipc_get_stats(int fd, shield_stats_t *st) {
 #endif
 }
 
-static double actuator_limit(uint32_t mode) {
+static double actuator_limit(uint32_t mode, int veh) {
     if (mode == SHIELD_MODE_CAGED_FAST || mode == SHIELD_MODE_ESTOP) return 15.0;
+    if (veh) return SHIELD_FLIGHT_ACCEL * (g_scenario == 5 ? 0.6 : 1.0);
     return g_scenario == 5 ? 7.2 : 12.0; /* 40% brake degradation */
 }
 
-static void apply_mode_warrant(int fd, uint32_t mode, int tamper) {
+static void apply_mode_warrant(int fd, int veh, uint32_t mode, int tamper) {
     shield_warrant_128b_t w;
     memset(&w, 0, sizeof(w));
     w.requested_mode = (uint16_t)mode;
@@ -732,7 +754,7 @@ static void apply_mode_warrant(int fd, uint32_t mode, int tamper) {
     w.issued_ns      = now_mono_ns();
     w.expires_ns     = w.issued_ns + 60000000000ULL;
     w.nonce          = g_warrant_nonce++;
-    w.max_accel_mps2 = actuator_limit(mode);
+    w.max_accel_mps2 = actuator_limit(mode, veh);
     if (mode == SHIELD_MODE_CAGED_FAST) {
         w.max_speed_mps   = SHIELD_CAGED_SPEED;
         w.safety_margin_m = 0.20;
@@ -750,6 +772,12 @@ static void apply_mode_warrant(int fd, uint32_t mode, int tamper) {
         if (g_scenario == 5) memcpy(w.policy_label, "DEGRADED_BRAKE_40", 17);
         else memcpy(w.policy_label, "HUMAN_COLLAB", 12);
     }
+    if (veh && mode != SHIELD_MODE_ESTOP) {
+        w.max_speed_mps = SHIELD_FLIGHT_SPEED;
+        w.cbf_gamma = 3.0;
+        memset(w.policy_label, 0, sizeof(w.policy_label));
+        memcpy(w.policy_label, SHIELD_FLIGHT_LABEL, sizeof(SHIELD_FLIGHT_LABEL));
+    }
     cbf_warrant_sign(&w, SHIELD_KEY_LO, SHIELD_KEY_HI);
     if (tamper) w.policy_label[0] ^= 0xFF;
     int rc = ipc_send_warrant(fd, &w);
@@ -759,7 +787,7 @@ static void apply_mode_warrant(int fd, uint32_t mode, int tamper) {
 
 /* A release is a velocity brake on each rover independently. Neither manual
  * branch consults the goal or adds adversarial/chatter commands. */
-static void drive_command(int manual, int braking, double ax, double ay, double vx, double vy,
+static void drive_command(int veh, int manual, int braking, double ax, double ay, double vx, double vy,
                           double wx, double wy, double dx, double dy, double speed,
                           uint32_t seq, double *out_x, double *out_y,
                           double az, double vz, double dz, double *out_z) {
@@ -776,11 +804,22 @@ static void drive_command(int manual, int braking, double ax, double ay, double 
         *out_z = clamp_axis(6*dz, 8);
         return;
     }
+    double chatter = g_scenario == 5 ? (((seq / 2u) & 1u) ? 2.8 : -2.8) : 0.0;
     /* Saturate the desired velocity as one vector. Independent altitude
      * saturation made XY arrive early and orbit beneath steep climbs. */
+    if (veh) {
+        /* Brake along the entire approach vector, not independently at each axis. */
+        double range = hypot(dist, dz);
+        double brake = 0.70 * actuator_limit(SHIELD_MODE_HUMAN_COLLAB, veh);
+        double cruise = fmin(speed, sqrt(2 * brake * range));
+        double gain = fmin(cruise / range, 2.6);
+        *out_x = 4.5 * (gain * dx - vx) + chatter;
+        *out_y = 4.5 * (gain * dy - vy) - chatter;
+        *out_z = clamp_axis(4.5 * (gain * dz - vz), SHIELD_CLIMB_ACCEL);
+        return;
+    }
     double gain = fmin(speed / hypot(dist, dz), 2.0);
     *out_z = 3.2 * (gain * dz - vz);
-    double chatter = g_scenario == 5 ? (((seq / 2u) & 1u) ? 2.8 : -2.8) : 0.0;
     *out_x = 3.2 * (gain * dx - vx) + chatter;
     *out_y = 3.2 * (gain * dy - vy) - chatter;
 }
@@ -881,13 +920,16 @@ int main(int argc, char **argv) {
     if (ipc_get_stats(shield_fd, &boot) == 0) {
         active_mode = boot.active_mode;
         if (active_mode == SHIELD_MODE_HUMAN_COLLAB)
-            apply_mode_warrant(shield_fd, active_mode, 0);
+            apply_mode_warrant(shield_fd, veh, active_mode, 0);
     }
     int driving = 0;
     uint64_t last_restarts = 0, last_rejects = 0;
     char ev_buf[EVENT_BYTES] = "";
 #ifdef __QNX__
     init_plant_log();
+    static uint64_t rr_peak;
+    pthread_t probe;
+    if (!pthread_create(&probe, NULL, sample_rr, &rr_peak)) pthread_detach(probe);
 #endif
     queue_event(ev_buf, "QNX-Shield plant online");
 
@@ -965,9 +1007,9 @@ int main(int argc, char **argv) {
             double v[4] = {0};
             if (strncmp(cbuf, "drive=", 6) == 0 &&
                 (parse_vector(cbuf + 6, v, 2) || parse_vector(cbuf + 6, v, 3))) {
-                drive_ax = clamp_axis(v[0], 8.0);
-                drive_ay = clamp_axis(v[1], 8.0);
-                drive_az = veh ? clamp_axis(v[2], 8.0) : 0;
+                drive_ax = clamp_axis(v[0], veh ? SHIELD_FLIGHT_ACCEL : 8.0);
+                drive_ay = clamp_axis(v[1], veh ? SHIELD_FLIGHT_ACCEL : 8.0);
+                drive_az = veh ? clamp_axis(v[2], SHIELD_CLIMB_ACCEL) : 0;
                 drive_until_ns = tick_ns + 3000000000ULL;
                 if (!driving) queue_event(ev_buf, "MANUAL DRIVE override");
                 driving = 1;
@@ -1003,10 +1045,10 @@ int main(int argc, char **argv) {
                 fflush(stdout);
             } else if (strncmp(cbuf, "mode=", 5) == 0) {
                 uint32_t mode = (uint32_t)atoi(cbuf + 5);
-                apply_mode_warrant(shield_fd, mode, 0);
+                apply_mode_warrant(shield_fd, veh, mode, 0);
                 queue_event(ev_buf, "mode=%u requested", mode);
             } else if (strncmp(cbuf, "tamper=1", 8) == 0) {
-                apply_mode_warrant(shield_fd, SHIELD_MODE_CAGED_FAST, 1);
+                apply_mode_warrant(shield_fd, veh, SHIELD_MODE_CAGED_FAST, 1);
                 queue_event(ev_buf, "tamper=1 | modified warrant sent");
             } else if (strncmp(cbuf, "cond=", 5) == 0) {
                 char *end;
@@ -1070,7 +1112,7 @@ int main(int argc, char **argv) {
                 shield_stats_t cur_st;
                 memset(&cur_st, 0, sizeof(cur_st));
                 if (ipc_get_stats(shield_fd, &cur_st) == 0 && cur_st.active_mode != SHIELD_MODE_ESTOP) {
-                    apply_mode_warrant(shield_fd, SHIELD_MODE_HUMAN_COLLAB, 0);
+                    apply_mode_warrant(shield_fd, veh, SHIELD_MODE_HUMAN_COLLAB, 0);
                 }
                 printf("[plant_sim] Scenario switched -> %d (n_obs=%d)\n", g_scenario, n_obs);
                 fflush(stdout);
@@ -1100,11 +1142,11 @@ int main(int argc, char **argv) {
 
         const int attack = (g_fault_flags & FAULT_ADVERSARIAL_AI) != 0;
         double tx = attack ? obs[0].x : gx, ty = attack ? obs[0].y : gy;
-        double speed = active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
+        double speed = veh ? SHIELD_FLIGHT_SPEED : active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
         double tz = veh ? (attack ? obs_z[0] : goal[2]) : 0;
         double raw_ax, raw_ay, raw_az;
         int release = driving && !drive_ax && !drive_ay && !drive_az;
-        drive_command(driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
+        drive_command(veh, driving, release, drive_ax, drive_ay, svx, svy, veh ? 0 : wx, veh ? 0 : wy,
                       tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay,
                       drive_az, svz, tz - sz, &raw_az);
 
@@ -1162,7 +1204,7 @@ int main(int argc, char **argv) {
                 rep.ax_safe -= wx;
                 rep.ay_safe -= wy;
                 rep.safe_az = -6.0 * svz - wz;
-                limit_xyz(&rep.ax_safe, &rep.ay_safe, &rep.safe_az, actuator_limit(active_mode));
+                limit_xyz(&rep.ax_safe, &rep.ay_safe, &rep.safe_az, actuator_limit(active_mode, veh));
             }
             rep.watchdog_active = 1;
         }
@@ -1199,14 +1241,14 @@ int main(int argc, char **argv) {
         /* Integrate Unfiltered AI shadow robot */
         if (u_hp > 0.0) {
             double u_ax, u_ay, u_az;
-            drive_command(driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
+            drive_command(veh, driving, release, drive_ax, drive_ay, uvx, uvy, veh ? 0 : wx, veh ? 0 : wy,
                           tx - ux, ty - uy, speed, seq, &u_ax, &u_ay,
                           drive_az, uvz, tz - uz, &u_az);
             if (veh) {
-                limit_xyz(&u_ax, &u_ay, &u_az, actuator_limit(rep.mode));
+                limit_xyz(&u_ax, &u_ay, &u_az, actuator_limit(rep.mode, veh));
                 uvz += (u_az + wz) * dt;
             } else {
-                limit_vector(&u_ax, &u_ay, actuator_limit(rep.mode) * mu);
+                limit_vector(&u_ax, &u_ay, actuator_limit(rep.mode, veh) * mu);
             }
             uvx += (u_ax + uwx) * dt;
             uvy += (u_ay + uwy) * dt;
@@ -1343,6 +1385,10 @@ int main(int argc, char **argv) {
         /* Queued timer pulses may drain back-to-back after a TCG stall.
          * Skip redundant renders, not control steps or pending events. */
         if (seq % 2u == 0 && tick_ns >= next_publish_ns) {
+            uint64_t rr_ns = 0;
+#ifdef __QNX__
+            rr_ns = __atomic_exchange_n(&rr_peak, 0, __ATOMIC_RELAXED);
+#endif
             if (last_restarts != ham_restarts) {
                 queue_event(ev_buf, "HAM restarts=%llu", (unsigned long long)ham_restarts);
                 last_restarts = ham_restarts;
@@ -1418,7 +1464,7 @@ int main(int argc, char **argv) {
                 "\"stats\":{\"cycles\":%llu,\"clamps\":%llu,\"violations\":%llu,\"wd_trips\":%llu,"
                 "\"w_ok\":%llu,\"w_rej\":%llu,\"solve_ns\":%llu,\"p50_ns\":%llu,\"p99_ns\":%llu,\"max_ns\":%llu,"
                 "\"jitter_p50_ns\":%llu,\"jitter_p99_ns\":%llu,\"jitter_max_ns\":%llu,"
-                "\"ham_restarts\":%llu,\"ai_pid\":%d}}",
+                "\"rr_ns\":%llu,\"ham_restarts\":%llu,\"ai_pid\":%d}}",
                 seq, sim_t,
 #ifdef __QNX__
                 1,
@@ -1450,7 +1496,7 @@ int main(int argc, char **argv) {
                 (unsigned long long)jitter_p50_ns,
                 (unsigned long long)jitter_p99_ns,
                 (unsigned long long)jitter_max_ns,
-                (unsigned long long)ham_restarts,
+                (unsigned long long)rr_ns, (unsigned long long)ham_restarts,
                 ai_pid
             );
             if (jlen > 0 && (size_t)jlen < sizeof(jbuf)) {

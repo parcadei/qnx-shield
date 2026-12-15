@@ -758,9 +758,42 @@ static shield_cmd_reply_t flight_tick(cbf_shield_ctx_t *ctx, shield_filter_io_t 
     assert(io->z + 1.75 <= 36.0);
     assert(fabs(io->state.x) <= ctx->arena_half_w - ctx->robot_radius);
     assert(fabs(io->state.y) <= ctx->arena_half_h - ctx->robot_radius);
-    assert(hypot(hypot(io->state.vx, io->state.vy), io->vz) <= ctx->max_speed_mps + 1e-5);
+    double vmax = ctx->flight_speed_mps > 0 ? ctx->flight_speed_mps : ctx->max_speed_mps;
+    assert(hypot(hypot(io->state.vx, io->state.vy), io->vz) <= vmax + 1e-5);
     assert(ctx->stats.total_violations == 0);
     return rep;
+}
+
+static void test_flight_warrant(void) {
+    cbf_shield_ctx_t ctx;
+    shield_filter_io_t io = drone_frame(&ctx);
+    shield_warrant_128b_t w = {0};
+    w.requested_mode = SHIELD_MODE_HUMAN_COLLAB;
+    w.nonce = 1;
+    w.expires_ns = 60000000000ULL;
+    w.max_speed_mps = SHIELD_FLIGHT_SPEED;
+    w.max_accel_mps2 = SHIELD_FLIGHT_ACCEL;
+    w.safety_margin_m = 0.35;
+    w.cbf_gamma = 3;
+    cbf_warrant_sign(&w, 1, 2);
+    assert(cbf_warrant_apply(&ctx, &w, 1) == -7);
+    memcpy(w.policy_label, SHIELD_FLIGHT_LABEL, sizeof(SHIELD_FLIGHT_LABEL));
+    cbf_warrant_sign(&w, 1, 2);
+    assert(cbf_warrant_apply(&ctx, &w, 1) == 0);
+    assert(ctx.max_speed_mps == SHIELD_COLLAB_SPEED);
+    io.state.x = -23;
+    io.cmd.ax = SHIELD_FLIGHT_ACCEL;
+    double peak = 0;
+    for (int k = 0; k < 1600; ++k) {
+        flight_tick(&ctx, &io);
+        peak = fmax(peak, io.state.vx);
+    }
+    assert(peak > 14.9 && fabs(io.state.vx) < 0.01);
+    io.cmd.ax = 0;
+    io.cmd_az = SHIELD_CLIMB_ACCEL;
+    for (int k = 0; k < 1600; ++k) flight_tick(&ctx, &io);
+    assert(io.z > SHIELD_ARENA_Z_MAX - 0.2 && fabs(io.vz) < 0.01);
+    puts("[PASS] signed flight-only speed, full-thrust wall and ceiling stops");
 }
 
 static void test_drone_pincer(void) {
@@ -904,6 +937,7 @@ int main(void) {
     test_3d_overhead_drop_evasion();
     test_stadium();
     test_straight_wall_approach();
+    test_flight_warrant();
     test_drone_pincer();
     test_drone_barriers();
     test_drone_hover();

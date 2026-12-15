@@ -26,11 +26,11 @@ fi
 slay -f plant_sim ham_guardian ai_planner_untrusted cbf_shield_resmgr 2>/dev/null || true
 sleep 1
 
-# 3. Launch /dev/cbf_shield Resource Manager at high RT priority 50r
+# 3. Launch /dev/cbf_shield Resource Manager at high RT priority 50f
 if [ "${HAS_APS}" = "1" ]; then
-    on -X aps=safety -p 50r "${BIN_DIR}/cbf_shield_resmgr" &
+    on -X aps=safety -p 50f "${BIN_DIR}/cbf_shield_resmgr" &
 else
-    on -p 50r "${BIN_DIR}/cbf_shield_resmgr" &
+    on -p 50f "${BIN_DIR}/cbf_shield_resmgr" &
 fi
 sleep 1
 ls -l /dev/cbf_shield
@@ -47,7 +47,7 @@ else
     on -p 40r "${BIN_DIR}/plant_sim" "${HOST_IP}" 9876 9877 &
 fi
 
-echo "=== QNX-Shield QNX 8.0 RT STACK ACTIVE (50r /dev/cbf_shield | 40r plant_sim | 30r ham_guardian | 10r ai_planner) ==="
+echo "=== QNX-Shield QNX 8.0 RT STACK ACTIVE (50f /dev/cbf_shield | 40r plant_sim | 30r ham_guardian | 10r ai_planner) ==="
 echo "  - Inspect live stats:      cat /dev/cbf_shield"
 echo "  - Tail slog2 audit stream: slog2info -w"
 echo "  - Test HAM crash recovery: slay -9 ai_planner_untrusted && pidin | grep ai_planner"

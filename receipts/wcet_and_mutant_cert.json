@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "generated_utc": "2026-12-15T11:33:36Z",
+  "generated_utc": "2026-12-15T11:56:59Z",
   "verification_profile": "ISO 26262 ASIL D / DO-178C Level A Static & Mutation Verification",
   "overall_passed": true,
   "mutant_gate": {
@@ -9,7 +9,7 @@
     "harness": "tests/qnx_shield_mutant_gate.c",
     "baseline_status": "PASS",
     "baseline_output": "MUTANT_GATE_PASS: 16/16 invariant checks passed",
-    "baseline_duration_ms": 2358.81,
+    "baseline_duration_ms": 4919.62,
     "total_mutants": 16,
     "killed": 16,
     "survived": 0,
@@ -24,7 +24,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T01: Dykstra halfspace projection pushed in wrong direction (line 80)",
-        "duration_ms": 4136.65
+        "duration_ms": 5835.91
       },
       {
         "id": "M02",
@@ -34,7 +34,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T02: directional-KE braking authority weakened below threshold (line 151)",
-        "duration_ms": 4197.48
+        "duration_ms": 5853.53
       },
       {
         "id": "M03",
@@ -44,7 +44,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T03: speed-ceiling halfspace did not decelerate overspeed robot (line 174)",
-        "duration_ms": 2212.93
+        "duration_ms": 4662.14
       },
       {
         "id": "M04",
@@ -54,7 +54,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T04: actuator L2 ball bound exceeded (line 192)",
-        "duration_ms": 3043.78
+        "duration_ms": 3136.27
       },
       {
         "id": "M05",
@@ -64,7 +64,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T05: non-zero reserved[8] tail was not rejected with -8 (line 206)",
-        "duration_ms": 3552.12
+        "duration_ms": 3819.4
       },
       {
         "id": "M06",
@@ -74,7 +74,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T06: corrupted warrant MAC was not rejected with -6 (line 219)",
-        "duration_ms": 4203.84
+        "duration_ms": 3293.02
       },
       {
         "id": "M07",
@@ -84,7 +84,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T07: replayed warrant nonce was not rejected with -4 (line 233)",
-        "duration_ms": 4718.76
+        "duration_ms": 7308.01
       },
       {
         "id": "M08",
@@ -94,7 +94,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T08: expired warrant was not rejected with -5 (line 249)",
-        "duration_ms": 3363.7
+        "duration_ms": 4677.96
       },
       {
         "id": "M09",
@@ -104,7 +104,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T09: NaN state did not trip fail-closed watchdog (line 270)",
-        "duration_ms": 4272.42
+        "duration_ms": 4872.91
       },
       {
         "id": "M10",
@@ -114,7 +114,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T10: clock rollback did not trip watchdog (line 294)",
-        "duration_ms": 4713.94
+        "duration_ms": 4318.07
       },
       {
         "id": "M11",
@@ -123,8 +123,8 @@
         "description": "Bypassed n_obstacles <= SHIELD_MAX_OBSTACLES upper-bound clamp",
         "status": "KILLED",
         "exit_code": -6,
-        "kill_reason": "/tmp/qnx_mutant_gate/M11/cbf_qp_core.c:877:40: runtime error: index 13 out of bounds for type 'const shield_obstacle_t[12]'",
-        "duration_ms": 5713.81
+        "kill_reason": "/tmp/qnx_mutant_gate/M11/cbf_qp_core.c:884:40: runtime error: index 13 out of bounds for type 'const shield_obstacle_t[12]'",
+        "duration_ms": 4969.38
       },
       {
         "id": "M12",
@@ -134,7 +134,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T12: 1-bit diff in high 8 bytes of cbf_ct_memeq16 was ignored (line 334)",
-        "duration_ms": 3628.83
+        "duration_ms": 2928.31
       },
       {
         "id": "M13",
@@ -144,7 +144,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T13: record[1].prev_hash does not match record[0].record_hash (line 361)",
-        "duration_ms": 3988.01
+        "duration_ms": 4425.9
       },
       {
         "id": "M14",
@@ -154,7 +154,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T14: spliced prev_hash was not rejected (line 387)",
-        "duration_ms": 3941.69
+        "duration_ms": 5826.53
       },
       {
         "id": "M15",
@@ -164,7 +164,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T15: payload bit-flip was not rejected (line 409)",
-        "duration_ms": 6524.17
+        "duration_ms": 6260.45
       },
       {
         "id": "M16",
@@ -174,7 +174,7 @@
         "status": "KILLED",
         "exit_code": 1,
         "kill_reason": "[FAIL] T16: 1-bit diff in byte 31 of cbf_bb_ct_memeq32 was ignored (line 422)",
-        "duration_ms": 4869.64
+        "duration_ms": 6034.85
       }
     ]
   },
@@ -211,15 +211,15 @@
       "x86_64": {
         "cbf_qp_core.o": {
           "object_path": "build/qnx_x86_64/cbf_qp_core.o",
-          "sha256": "0e02bdfb2e33d24611086e75f3a8e0dea34fb2bede8ac40cf91ccddfa8442625",
-          "size_text_bytes": 35082,
-          "dot_text_bytes": 33370,
-          "rodata_bytes": 1168,
+          "sha256": "5b786d0ae396ac3d19dd0296b1b538088ddfaa73557549ffc154452e02e9079f",
+          "size_text_bytes": 35695,
+          "dot_text_bytes": 33946,
+          "rodata_bytes": 1197,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 6155,
+          "static_instruction_count": 6264,
           "defined_functions_count": 13,
-          "fp_instruction_count": 1058,
+          "fp_instruction_count": 1069,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -238,13 +238,13 @@
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 108,
+          "backward_branch_loops": 110,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_shield_filter",
-            "hot_function_static_instructions": 4401,
-            "max_loop_body_instructions": 1703,
+            "hot_function_static_instructions": 4459,
+            "max_loop_body_instructions": 1734,
             "max_bounded_iterations": 425,
-            "worst_case_instruction_envelope": 726473,
+            "worst_case_instruction_envelope": 739675,
             "bound_basis": "Per Dykstra solve: planar <=4 walls + 12 obstacles + speed + 2 drops; flight <=6 walls + speed + 6 gate parts + 8 patrols + 2 rows/drop x 2 drops = 25 halfspaces. 16 sweeps plus one residual scan."
           },
           "checks": {
@@ -529,15 +529,15 @@
       "aarch64le": {
         "cbf_qp_core.o": {
           "object_path": "build/qnx_aarch64le/cbf_qp_core.o",
-          "sha256": "7a62463fc396815ed8d2b8e29575f6ba43543a441ff6effef52a83af851dee54",
-          "size_text_bytes": 21608,
-          "dot_text_bytes": 19544,
-          "rodata_bytes": 1096,
+          "sha256": "2abf70da49e6bdb3d1319b90e49b10747d9bbfd4ad171a5eec0a3dfd14fd1561",
+          "size_text_bytes": 22125,
+          "dot_text_bytes": 19944,
+          "rodata_bytes": 1101,
           "data_bytes": 0,
           "bss_bytes": 0,
-          "static_instruction_count": 4886,
+          "static_instruction_count": 4986,
           "defined_functions_count": 13,
-          "fp_instruction_count": 1320,
+          "fp_instruction_count": 1347,
           "fp_zero_required": false,
           "fp_zero_passed": true,
           "heap_relocations_count": 0,
@@ -554,13 +554,13 @@
           ],
           "direct_recursion_edges": 0,
           "call_graph_cycles_count": 0,
-          "backward_branch_loops": 266,
+          "backward_branch_loops": 274,
           "wcet_bounded_loop_envelope": {
             "hot_function": "cbf_shield_filter",
-            "hot_function_static_instructions": 3412,
-            "max_loop_body_instructions": 3082,
+            "hot_function_static_instructions": 3463,
+            "max_loop_body_instructions": 3133,
             "max_bounded_iterations": 425,
-            "worst_case_instruction_envelope": 1310180,
+            "worst_case_instruction_envelope": 1331855,
             "bound_basis": "Per Dykstra solve: planar <=4 walls + 12 obstacles + speed + 2 drops; flight <=6 walls + speed + 6 gate parts + 8 patrols + 2 rows/drop x 2 drops = 25 halfspaces. 16 sweeps plus one residual scan."
           },
           "checks": {

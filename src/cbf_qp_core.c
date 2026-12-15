@@ -173,10 +173,12 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
     }
     double speed_limit = w->requested_mode == SHIELD_MODE_CAGED_FAST
                          ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
+    int flight = w->requested_mode != SHIELD_MODE_ESTOP &&
+                 !memcmp(w->policy_label, SHIELD_FLIGHT_LABEL, sizeof(SHIELD_FLIGHT_LABEL));
     /* Physical sanity & finiteness bounds on warrant parameters (blocks IEEE-754 NaN bypass) */
     if (!isfinite(w->max_speed_mps) || !isfinite(w->max_accel_mps2) ||
         !isfinite(w->safety_margin_m) || !isfinite(w->cbf_gamma) ||
-        w->max_speed_mps <= 0.0 || w->max_speed_mps > speed_limit ||
+        w->max_speed_mps <= 0.0 || w->max_speed_mps > (flight ? SHIELD_FLIGHT_SPEED : speed_limit) ||
         w->max_accel_mps2 <= 0.0 || w->max_accel_mps2 > 15.0 ||
         w->safety_margin_m < 0.05 || w->safety_margin_m > 2.0 ||
         w->cbf_gamma <= 0.0 || w->cbf_gamma > 20.0) {
@@ -185,7 +187,8 @@ int cbf_warrant_apply(cbf_shield_ctx_t *ctx, const shield_warrant_128b_t *w, uin
     }
 
     ctx->mode = (shield_mode_t)w->requested_mode;
-    ctx->max_speed_mps = w->max_speed_mps;
+    ctx->flight_speed_mps = flight ? w->max_speed_mps : 0;
+    ctx->max_speed_mps = fmin(speed_limit, w->max_speed_mps);
     ctx->max_accel_mps2 = w->max_accel_mps2;
     ctx->safety_margin_m = w->safety_margin_m;
     ctx->cbf_k1 = (w->cbf_gamma > 0.5) ? (2.0 * w->cbf_gamma) : 4.0;
@@ -429,14 +432,14 @@ typedef struct { double x, y, z; } vec3_t;
 typedef struct { vec3_t n; double rhs; } plane3_t;
 #define FLIGHT_BODIES (SHIELD_MAX_OBSTACLES + SHIELD_MAX_DROPS)
 #define FLIGHT_ROWS (7 + FLIGHT_BODIES + SHIELD_MAX_DROPS + 2)
-#define FLIGHT_STEPS 12 /* 0.60 s */
+#define FLIGHT_STEPS 20 /* 1 s at cruise; directional KE covers longer stops */
 typedef struct {
     vec3_t p, v, wind;
     double xmax, ymax, floor, ceiling, umax, vmax;
     plane3_t rows[FLIGHT_ROWS];
     vec3_t path[FLIGHT_BODIES][FLIGHT_STEPS];
     double radius[FLIGHT_BODIES];
-    int steps[FLIGHT_BODIES], bodies;
+    int steps[FLIGHT_BODIES], bodies, horizon;
     double gate_radius; /* vehicle radius, or zero outside the gantry course */
 } flight_t;
 
@@ -502,10 +505,10 @@ static double reflected(double x, double lo, double hi) {
 static void predict_body(flight_t *f, vec3_t p, vec3_t v, double radius, int debris) {
     int i = f->bodies++;
     f->radius[i] = radius;
-    f->steps[i] = FLIGHT_STEPS;
+    f->steps[i] = f->horizon;
     double lx = SHIELD_ARENA_HALF_X - SHIELD_PATROL_INSET;
     double ly = SHIELD_ARENA_HALF_Y - SHIELD_PATROL_INSET;
-    for (int k = 0; k < FLIGHT_STEPS; ++k) {
+    for (int k = 0; k < f->horizon; ++k) {
         double t = (k + 1) * LOOKAHEAD_DT;
         vec3_t q = add_scaled(p, v, t);
         if (debris) {
@@ -527,9 +530,9 @@ static void predict_body(flight_t *f, vec3_t p, vec3_t v, double radius, int deb
 static double flight_clearance(const flight_t *f, vec3_t u, double *nearest) {
     vec3_t p = f->p, v = f->v;
     double wall = INFINITY, body = INFINITY;
-    for (int k = 0; k < FLIGHT_STEPS; ++k) {
+    for (int k = 0; k < f->horizon; ++k) {
         /* Apply for 0.30 s then coast with gust compensation. */
-        if (k < FLIGHT_STEPS/2)
+        if (k < 6)
             v = limit3(add_scaled(v, add_scaled(u, f->wind, 1), LOOKAHEAD_DT), f->vmax);
         p = add_scaled(p, v, LOOKAHEAD_DT);
         wall = fmin(wall, fmin(f->xmax - fabs(p.x), f->ymax - fabs(p.y)));
@@ -611,7 +614,7 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
     f.wind = (vec3_t){io->wind_ax, io->wind_ay, io->wind_az};
     if (!isfinite(length3(f.wind))) f.wind = (vec3_t){0};
     f.umax = ctx->max_accel_mps2;
-    f.vmax = ctx->max_speed_mps;
+    f.vmax = ctx->flight_speed_mps > 0 ? ctx->flight_speed_mps : ctx->max_speed_mps;
     f.xmax = ctx->arena_half_w - ctx->robot_radius;
     f.ymax = ctx->arena_half_h - ctx->robot_radius;
     f.floor = fmax(SHIELD_ARENA_Z_MIN, io->arena_z_min);
@@ -622,6 +625,8 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
         f.ceiling = SHIELD_ARENA_Z_MAX;
     }
     f.bodies = 0;
+    /* Keep the short, responsive hover escape; extend to 1 s at cruise. */
+    f.horizon = 12 + (int)fmin(FLIGHT_STEPS - 12, fmax(0, length3(f.v) - 7));
     vec3_t raw = {io->cmd.ax, io->cmd.ay, io->cmd_az};
     vec3_t brake = add_scaled((vec3_t){0}, f.v, -7);
     if (watchdog || !isfinite(length3(raw))) raw = brake;
@@ -638,7 +643,9 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
                             f.ymax+f.p.y, f.p.z-f.floor, f.ceiling-f.p.z};
     for (int i = 0; i < 6; ++i) {
         vec3_t n = normals[i];
-        double d = gaps[i] - (i < 4 ? ctx->safety_margin_m : 0.05);
+        /* Reserve two control ticks of closing travel before braking. */
+        double d = gaps[i] - (i < 4 ? ctx->safety_margin_m : 0.05)
+                   - 0.01 * fmax(0, -dot3(n, f.v));
         *physical = fmin(*physical, gaps[i]);
         *min_h = fmin(*min_h, d);
         double rhs = obstacle_rhs(ctx, d, dot3(n, f.v), 0, braking);
@@ -744,7 +751,7 @@ static vec3_t solve_flight(const cbf_shield_ctx_t *ctx, const shield_filter_io_t
         if (dz < -0.8) continue;
         double t_hit_z = (v.z + sqrt(v.z*v.z + 2*SHIELD_GRAVITY_MPS2*fmax(0, dz)))
                          / SHIELD_GRAVITY_MPS2;
-        if (t_hit_z > 1.1) continue;
+        if (t_hit_z > fmax(1.1, speed/braking + 0.1)) continue;
         double radial = hypot(delta.x, delta.y);
         vec3_t out = {0};
         if (radial > EPS_NORM) {
