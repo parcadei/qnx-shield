@@ -49,7 +49,7 @@ UDP_CTRL_PORT = int(os.environ.get("QNX_SHIELD_UDP_CTRL", "9877"))
 HTTP_HOST = os.environ.get("QNX_SHIELD_HTTP_HOST", "127.0.0.1")
 HTTP_PORT = int(os.environ.get("QNX_SHIELD_HTTP_PORT", "8080"))
 
-_lock = threading.Lock()
+_lock = threading.Condition()
 _events: deque[dict] = deque(maxlen=32)
 _latest_json: str = json.dumps({"waiting": True})
 _rx_packets: int = 0
@@ -116,6 +116,7 @@ def udp_listener() -> None:
             previous = current
             _rx_packets += 1
             _last_rx_mono = time.monotonic()
+            _lock.notify_all()
 
 
 def _motion_command(key: str, value: object) -> str | None:
@@ -258,12 +259,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "keep-alive")
             self.end_headers()
             try:
+                # Wake on publication, not a second clock. Slow clients skip
+                # straight to the latest sample; idle writes detect disconnects.
+                seen = -1
                 while True:
                     with _lock:
+                        _lock.wait_for(lambda: _rx_packets != seen, timeout=10)
+                        seen = _rx_packets
                         payload = _latest_json
                     self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                     self.wfile.flush()
-                    time.sleep(0.033)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 self.close_connection = True
                 return

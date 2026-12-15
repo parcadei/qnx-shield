@@ -305,6 +305,25 @@
         left: 75%;
         --accent: var(--mint);
       }
+      #tactical {
+        --signal: var(--mint);
+        margin: 8px auto 0;
+        width: fit-content;
+        max-width: 100%;
+        padding: 6px 12px;
+        border-radius: 20px;
+        color: var(--signal);
+        background: #08151dd9;
+        backdrop-filter: blur(12px);
+        border: 1px solid color-mix(in srgb, var(--signal) 32%, transparent);
+        box-shadow: 0 3px 12px #0004;
+        text-align: center;
+        font: 650 clamp(9px, 0.78vw, 11px)/1.35 ui-monospace, monospace;
+        letter-spacing: 0.035em;
+        transition: color 150ms, border-color 150ms, opacity 150ms;
+      }
+      #tactical[data-action="clear"] { opacity: 0.78; }
+      #tactical:not([data-action="clear"]) { --signal: var(--gold); }
       #protected.failed {
         --accent: var(--red);
       }
@@ -1373,6 +1392,11 @@
           '<span class="count"></span></div><div class="health">INTEGRITY<div class="meter"><b></b></div><span></span></div>';
       }
 
+      const tactical = document.createElement('div');
+      tactical.id = 'tactical';
+      tactical.hidden = true;
+      $('#protected').append(tactical);
+
       // The bridge supplies the interval proof receipt. The core theorem index is
       // bundled from CBFShieldInvariant.lean, not a claim of a live compiler run.
       const coreProofs =
@@ -1757,6 +1781,7 @@
       }
       function connection() {
         fresh = performance.now() - lastPacket < 2500;
+        tactical.hidden = !fresh;
         $('#vector').hidden = !fresh || sim.manual !== 1;
         $('#live').classList.toggle('live', fresh);
         $('#live span').textContent = fresh
@@ -1786,14 +1811,72 @@
           vy: legacy && d[4] > 0.02 ? num((d[6] - d[1]) / d[4]) : num(d.vy, null),
           vz: legacy ? (d[4] > 0.02 ? num(4.905 * d[4] - d[2] / d[4]) : 0) : num(d.vz ?? d[3], null),
           r: clamp(num(d.r ?? d.radius ?? d[legacy ? 3 : 4], 0.42), 0.1, 1),
-          tx: num(legacy ? d[5] : (d.x ?? d[0])),
-          ty: num(legacy ? d[6] : (d.y ?? d[1])),
+          impact: legacy ? d[4] : num(d.t_drop, Infinity),
+          tx: num(legacy ? d[5] : (d.tx ?? d.x ?? d[0])),
+          ty: num(legacy ? d[6] : (d.ty ?? d.y ?? d[1])),
         };
+      }
+      function tacticalAction() {
+        const s = sim.shield;
+        if (s.wd === 1) return ['watchdog', 'DEAD-MAN BRAKE · AI KILLED'];
+        let eta = Infinity;
+        for (const { impact: t, tx, ty, r, z } of sim.drops) {
+          if (z <= 0 || t < 0 || t > 0.95) continue;
+          const dx = tx - s.x, dy = ty - s.y;
+          if (min(hypot(dx, dy), hypot(dx - s.vx * t, dy - s.vy * t)) <= r + 1.5)
+            eta = min(eta, t);
+        }
+        if (eta < Infinity) return ['crate', '3D CRATE · EVADING (' + eta.toFixed(2) + 's)'];
+        if (!s.clamped) return ['clear', 'NOMINAL · PATH CLEAR'];
+
+        // Rank by surface clearance, preferring closing or nearly touching hazards.
+        let nearest = Infinity, bearing = 0, closing = false;
+        const yaw = s.heading ?? rigs[1].yaw, fx = sin(yaw), fy = cos(yaw);
+        function consider(dx, dy, radius, vx, vy) {
+          const gap = hypot(dx, dy) - radius - 0.25;
+          const threat = gap <= 0.15 || dx * (s.vx - vx) + dy * (s.vy - vy) > 0;
+          if (threat === closing ? gap >= nearest : !threat) return;
+          closing = threat;
+          nearest = gap;
+          bearing = Math.round(atan2(fx * dy - fy * dx, fx * dx + fy * dy) * 180 / PI);
+        }
+        for (const [x, y, r, vx, vy] of sim.obs) consider(x - s.x, y - s.y, r, vx, vy);
+        for (const sign of [-1, 1]) {
+          consider(sign * halfX - s.x, 0, 0, 0, 0);
+          consider(0, sign * halfZ - s.y, 0, 0, 0);
+        }
+        const angle = (bearing < 0 ? '-' : '+') + String(abs(bearing)).padStart(2, '0') + '°';
+        // Classify the shield's correction, not steering requested by the driver.
+        const dx = s.ax - num(s.raw_ax), dy = s.ay - num(s.raw_ay);
+        const right = fx * dy - fy * dx;
+        const direction = fx * s.vx + fy * s.vy < 0 ? -1 : 1;
+        const brake = -direction * (fx * dx + fy * dy);
+        const prefix = 'HAZARD ' + angle + ' · ';
+        if (abs(right) > max(0.05, brake)) {
+          const side = right > 0 ? 'RIGHT' : 'LEFT';
+          return [side, prefix + 'DEFLECTING ' + side];
+        }
+        if (sim.cond === 1) return ['wet', 'WET μ=' + sim.mu.toFixed(2) + ' · EARLY BRAKE (' + angle + ')'];
+        return ['brake', prefix + 'SLOWING DOWN'];
+      }
+      let candidate, candidateSince, lastLabel = -Infinity;
+      function updateTactical(now) {
+        const [action, label] = tacticalAction();
+        if (action !== candidate) {
+          candidate = action;
+          candidateSince = now;
+        }
+        // Debounce the action independently of changing bearings and countdowns.
+        if (action !== tactical.dataset.action) {
+          if (fresh && action !== 'watchdog' && now - candidateSince < 150) return;
+          tactical.dataset.action = action;
+        } else if (now - lastLabel < 90) return;
+        lastLabel = now;
+        if (tactical.textContent !== label) tactical.textContent = label;
       }
       // Authoritative telemetry stays untouched for the HUD, events and commands.
       // Sample each body's short history on one common clock for BOTH views.
-      let lastSample,
-        phase = 0;
+      let lastSample;
       const lerp = (a, b, f) => a + (b - a) * f;
       const wrapAngle = (a) => atan2(sin(a), cos(a));
       const tracks = { unfiltered: [], shield: [], obs: [], drops: [] };
@@ -1806,19 +1889,19 @@
           smoke.length = sparks.length = rings.length = 0;
           shake = 0;
         }
-        // Bridge time removes SSE jitter. Track clock drift without moving
-        // the playback cursor abruptly on a single late packet.
-        const stamp = num(state.t, now / 1000) * 1000;
-        if (reset || abs(now - stamp - phase) > 150) phase = now - stamp;
-        else phase += clamp(now - stamp - phase, -8, 8) * 0.08;
-        const time = reset ? now : max(prev.time + 1, stamp + phase);
+        // Simulation seconds can drift from real time under QEMU. Never
+        // accumulate a playback backlog or jump the cursor to correct drift.
+        const time = now;
         lastSample = { time, arrival: now, t: state.t, seq: state.seq, scen: state.scen };
 
         function append(list = [], pose, rig) {
           const p = list.at(-1);
           if (!p || hypot(p.x - pose.x, p.y - pose.y, (p.z || 0) - (pose.z || 0)) > 1.5) {
             list.length = 0;
-            if (rig) rig.snap = true;
+            if (rig) {
+              rig.snap = true;
+              rig.position = { x: axis(pose.x), y: axis(pose.y) };
+            }
           }
           const rate = list.length ? 1000 / max(5, time - p.time) : 0;
           list.push({
@@ -1852,30 +1935,29 @@
           return append(best < 0 ? [] : old.splice(best, 1)[0], d);
         });
       }
-      function renderPose(now) {
+      function renderPose(now, dt) {
         if (!lastSample) return sim;
         // About one packet plus scheduler slack keeps a pair around the cursor.
-        const at = now - 46;
+        const at = now - 34;
         function sample(list) {
           while (list.length > 2 && list[1].time <= at) list.shift();
           const a = list[0],
             b = list[1] || a;
           const f = clamp((at - a.time) / max(1, b.time - a.time), 0, 1);
-          // Dead-reckon for one missing packet, then ease to rest if the feed stalls.
-          const gap = max(0, at - b.time) / 1000;
-          const decay = exp(min(0, (0.033 - gap) / 0.03));
-          const lead = min(gap, 0.033) + 0.03 * (1 - decay);
+          // Hold at the last confirmed endpoint. Even one frame of
+          // extrapolation can cross a wall before a bounce packet arrives.
+          const decay = exp(-max(0, at - b.time) / 55);
           const pose = {
             ...b,
-            x: lerp(a.x, b.x, f) + b.vx * lead,
-            y: lerp(a.y, b.y, f) + b.vy * lead,
+            x: lerp(a.x, b.x, f),
+            y: lerp(a.y, b.y, f),
             vx: lerp(a.vx, b.vx, f) * decay,
             vy: lerp(a.vy, b.vy, f) * decay,
           };
           if (b.ax != null) pose.ax = lerp(num(a.ax), b.ax, f) * decay;
           if (b.ay != null) pose.ay = lerp(num(a.ay), b.ay, f) * decay;
           if (b.z != null) {
-            pose.z = clamp(lerp(a.z, b.z, f) + b.vz * lead, 0, bay.height);
+            pose.z = clamp(lerp(a.z, b.z, f), 0, bay.height);
             pose.tx = lerp(a.tx, b.tx, f);
             pose.ty = lerp(a.ty, b.ty, f);
           }
@@ -1885,9 +1967,15 @@
           }
           return pose;
         }
+        function car(list, rig) {
+          const pose = sample(list);
+          pose.x = boundedSpring(rig.position.x, pose.x, 108, dt);
+          pose.y = boundedSpring(rig.position.y, pose.y, 108, dt);
+          return pose;
+        }
         return {
-          unfiltered: sample(tracks.unfiltered),
-          shield: sample(tracks.shield),
+          unfiltered: car(tracks.unfiltered, rigs[0]),
+          shield: car(tracks.shield, rigs[1]),
           obs: tracks.obs.map((list) => {
             const p = sample(list);
             return [p.x, p.y, p.r, p.vx, p.vy];
@@ -1938,6 +2026,7 @@
         };
         for (const k of ['wx', 'wy', 'mu']) sim[k] = num(sim[k], k === 'mu' ? 1 : 0);
         recordPose(sim, lastPacket);
+        updateTactical(lastPacket);
         const bounce = d.u_bounce,
           tag = bounce && (!Array.isArray(bounce) || bounce.length) ? JSON.stringify(bounce) : '',
           power = num(d.u_imp);
@@ -2812,6 +2901,7 @@ void main(){
         trail: [],
         fx: new Batch(),
         yaw: 0.96,
+        turnRate: 0,
         previousSpeed: 0,
         spin: 0,
         steer: 0,
@@ -3166,19 +3256,22 @@ void main(){
           if (!rig.acquired) rig.yaw = r.heading ?? course;
           rig.acquired = true;
           rig.spin = rig.steer = rig.pitch = rig.roll = rig.flare = 0;
+          rig.turnRate = 0;
           rig.previousSpeed = speed;
           rig.camera = null;
           rig.snap = false;
         }
         const longitudinal = r.vx * sin(rig.yaw) + r.vy * cos(rig.yaw);
-        // Hysteresis keeps a glancing impact from repeatedly changing gear.
-        if (moving && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
-        const gear = rig.reverse ? -1 : 1;
-        const manual = held.size > 0 && side === driverSide();
+        // Keep the nose independent of impact velocity, including while
+        // coasting to a stop during the plant's manual brake lease.
+        const manual = side === driverSide() && (held.size || sim.manual === 1);
+        if (!manual && moving && abs(longitudinal) > speed * 0.72) rig.reverse = longitudinal < 0;
+        const gear = manual ? Math.sign(longitudinal) : rig.reverse ? -1 : 1;
         const target = r.heading ?? (course + (rig.reverse ? PI : 0));
-        const turn = manual ? steering * gear * min(2.8, speed * 1.8)
-          : wrapAngle(target - rig.yaw) * 7;
-        const yawRate = moving ? clamp(turn, -3.2, 3.2) : 0;
+        const turn = manual ? desiredTurn(longitudinal)
+          : moving ? clamp(wrapAngle(target - rig.yaw) * 7, -3.2, 3.2) : 0;
+        rig.turnRate += (turn - rig.turnRate) * (1 - exp(-dt * 16));
+        const yawRate = rig.turnRate;
         rig.yaw += yawRate * dt;
 
         const ease = 1 - exp(-dt * 10);
@@ -3812,6 +3905,20 @@ void main(){
       const hudObserver = new ResizeObserver(measureHUD);
       for (const el of all('.wing, .badge, #dock, body')) hudObserver.observe(el);
       // Closed-form critically damped spring, stable across dropped frames.
+      function axis(value) {
+        return { value, velocity: 0 };
+      }
+      // Critical damping alone can coast past a new target on reversal.
+      function boundedSpring(state, target, rate, dt) {
+        const start = state.value;
+        if (state.velocity * (target - start) <= 0) state.velocity = 0;
+        const next = spring(state, target, rate, dt);
+        if ((target - start) * (target - next) <= 0) {
+          state.velocity = 0;
+          state.value = target;
+        }
+        return state.value;
+      }
       function spring(state, target, rate, dt) {
         const error = state.value - target, step = (state.velocity + rate * error) * dt;
         const fade = exp(-rate * dt);
@@ -3847,14 +3954,12 @@ void main(){
         } else {
           const desired = rig.yaw + PI;
           if (rig.camera?.mode !== 'CHASE') {
-            const axis = (value) => ({ value, velocity: 0 });
             rig.follow = { x: axis(r.x), z: axis(r.y), yaw: axis(desired) };
           }
           const follow = rig.follow;
           yaw = spring(follow.yaw, follow.yaw.value + wrapAngle(desired - follow.yaw.value), 15, dt);
-          // Velocity feed-forward cancels the steady lag without passing packet jitter through.
-          center[0] = spring(follow.x, r.x + r.vx * 0.075, 24, dt);
-          center[2] = spring(follow.z, r.y + r.vy * 0.075, 24, dt);
+          center[0] = boundedSpring(follow.x, r.x, 48, dt);
+          center[2] = boundedSpring(follow.z, r.y, 48, dt);
           center[1] = 0.72;
           pitch = 0.285;
           dist = 3.15;
@@ -4102,7 +4207,7 @@ void main(){
           previous = now;
           resize();
           simulateEffects(dt);
-          const pose = renderPose(now);
+          const pose = renderPose(now, dt);
           steerRover(rigs[0], pose.unfiltered, 0, dt);
           steerRover(rigs[1], pose.shield, 1, dt);
           if (sides.length === 1) {
@@ -4136,6 +4241,7 @@ void main(){
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
+            signal: data.drive ? AbortSignal.timeout(300) : undefined,
             keepalive: true,
           });
           if (!response.ok) throw Error();
@@ -4160,18 +4266,39 @@ void main(){
       // Both simulations receive one world vector. In SPLIT, drive from the shield cockpit.
       const driverSide = () => viewport === 2 ? 0 : 1;
       let steering = 0, throttle = 0, brakeTimer;
-      function sendDrive() {
+      // Curvature at low speed, traction-limited yaw at speed (a = v * omega).
+      function driveLimit() {
+        return min(8, (sim.scen === 5 ? 7.2 : 12) * sim.mu);
+      }
+      function desiredTurn(forward) {
+        const speed = abs(forward);
+        if (speed < 0.1) return 0;
+        return steering * Math.sign(forward) * min((speed - 0.1) * 1.25, 1.95, driveLimit() * 0.82 / speed);
+      }
+      let sendingDrive = false, driveChanged = false;
+      async function sendDrive() {
+        // One in flight; recompute from current keys, never replay old vectors.
+        if (sendingDrive) {
+          driveChanged = true;
+          return;
+        }
+        sendingDrive = true;
         const side = driverSide(), yaw = rigs[side].yaw;
         const r = side ? sim.shield : sim.unfiltered;
         // The local nose is +Z; camera-right is (-cos(yaw), 0, sin(yaw)).
         const fx = sin(yaw), fz = cos(yaw);
         const forward = r.vx * fx + r.vy * fz;
         const slip = r.vx * fz - r.vy * fx;
-        const thrust = throttle * (throttle * forward < 0 ? 7.5 : 6);
-        const lateral = steering * min(6, forward * forward * 1.8) - slip * 4;
-        const gain = 1 / max(1, hypot(thrust, lateral) / 8);
-        drive = held.size ? [(fx * thrust + fz * lateral) * gain, (fz * thrust - fx * lateral) * gain] : [0, 0];
-        command({ drive });
+        const limit = driveLimit(), corner = limit * 0.9;
+        const lateral = clamp(forward * desiredTurn(forward) - slip * 5, -corner, corner);
+        const thrust = throttle * min(throttle * forward < 0 ? 7.5 : 6, sqrt(limit * limit - lateral * lateral));
+        drive = held.size ? [fx * thrust + fz * lateral, fz * thrust - fx * lateral] : [0, 0];
+        await command({ drive });
+        sendingDrive = false;
+        if (driveChanged) {
+          driveChanged = false;
+          sendDrive();
+        }
       }
       function updateDrive() {
         const keys = Array.from(held).map((k) => keyMap[k] || k);
@@ -4190,7 +4317,7 @@ void main(){
         }
       }
       setInterval(() => {
-        if (held.size) sendDrive();
+        if (held.size && !sendingDrive) sendDrive();
       }, 50);
       for (const k of all('#drive kbd')) {
         k.onpointerdown = (e) => {
@@ -4209,6 +4336,7 @@ void main(){
         stopDemo();
         releaseKeys();
         clearTimeout(brakeTimer);
+        driveChanged = false;
         command({ reset: 1 });
         smoke.length = rings.length = sparks.length = 0;
         shake = 0;
