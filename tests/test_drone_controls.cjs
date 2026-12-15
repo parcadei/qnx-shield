@@ -66,3 +66,47 @@ test('Shift engages and releases turbo without dropping the motion axes', async 
     assert.deepEqual(await tick('w', 'a'), [1, 1, 0, 0, 0, 0]);
   }
 });
+
+test('Guided demo releases manual control before the first split-screen mission', () => {
+  for (const free of [true, false]) {
+    const nodes = {}, events = [];
+    const ctx = {
+      free, sim: { manual: 1 }, $: id => nodes[id] ??= {},
+      select() {}, setCamera() {}, setCond() {}, setInterval: () => 1,
+      performance: { now: () => 0 }, releaseKeys() {},
+      sendDrive: () => events.push(ctx.free ? 'pilot' : 'off'),
+      setViewport: i => events.push('view:' + i),
+      command: data => events.push('scenario:' + data.scenario),
+    };
+    runInNewContext([
+      section('function setFree(', 'let sendingDrive'),
+      'const cpuLoad = { fault: 2 };',
+      section('const tour =', 'window.__QNX_DEBUG ='),
+    ].join('\n'), ctx);
+    nodes['#demo'].onclick();
+    assert.deepEqual(events, ['off', 'view:0', 'scenario:0']);
+    assert.equal(ctx.free, false);
+  }
+});
+
+test('A hidden FREE cockpit releases its lease without disturbing another pilot from AUTO', () => {
+  const document = {
+    hidden: false,
+    addEventListener(event, callback) { this[event] = callback; },
+  };
+  const sent = [];
+  const ctx = {
+    document, free: true, sim: { manual: 1 }, select() {}, releaseKeys() {},
+    sendDrive: () => sent.push(ctx.free),
+  };
+  runInNewContext([
+    section('function setFree(', 'let sendingDrive'),
+    section("document.addEventListener('visibilitychange'", 'function spawnAt('),
+  ].join('\n'), ctx);
+  document.visibilitychange();
+  assert.deepEqual(sent, []);
+  document.hidden = true;
+  document.visibilitychange();
+  document.visibilitychange();
+  assert.deepEqual(sent, [false]);
+});

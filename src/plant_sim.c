@@ -985,7 +985,10 @@ int main(int argc, char **argv) {
     uint64_t jitter_max_ns = 0;
     uint64_t ham_restarts = 0;
     int      ai_pid = 0;
-    uint64_t kill_wd_until_ns = 0;
+    /* Braking advances in plant steps, not guest wall time. A stalled
+     * guest must not consume the recovery interval without integrating it. */
+    const unsigned recovery_ticks = 2500000000ULL / SHIELD_PERIOD_NS;
+    unsigned kill_wd_ticks = 0;
     uint64_t next_tick = now_mono_ns();
 #ifdef __QNX__
     unsigned pending_steps = 0;
@@ -1099,7 +1102,7 @@ int main(int argc, char **argv) {
             } else if (strncmp(cbuf, "kill_ai=1", 9) == 0) {
                 queue_event(ev_buf, "kill_ai=1 | watchdog");
                 trigger_kill_ai();
-                kill_wd_until_ns = tick_ns + (veh ? 1800000000ULL : 350000000ULL);
+                kill_wd_ticks = recovery_ticks;
 #ifndef __QNX__
                 ham_restarts++;
 #endif
@@ -1163,7 +1166,7 @@ int main(int argc, char **argv) {
                 arena_start = seq;
                 memset(capture, 0, sizeof(capture));
                 memset(drops, 0, sizeof(drops));
-                kill_wd_until_ns = 0;
+                kill_wd_ticks = 0;
                 g_fault_flags = (switching && g_scenario == 3) ? FAULT_ADVERSARIAL_AI : 0u;
                 set_cpu_bomb_ctl(0);
                 init_scenario(veh ? 0 : g_scenario, obs, &n_obs,
@@ -1226,7 +1229,8 @@ int main(int argc, char **argv) {
 
         /* Build atomic IPC payload for /dev/cbf_shield */
         uint64_t t_now = now_mono_ns();
-        int wd_forced = ((g_fault_flags & FAULT_WATCHDOG_TIMEOUT) != 0) || (t_now < kill_wd_until_ns);
+        int wd_forced = ((g_fault_flags & FAULT_WATCHDOG_TIMEOUT) != 0) || kill_wd_ticks != 0;
+        if (kill_wd_ticks) --kill_wd_ticks;
         shield_filter_io_t io;
         memset(&io, 0, sizeof(io));
         io.state = (shield_state_t){sx, sy, svx, svy, t_now, seq, 0};
@@ -1459,9 +1463,9 @@ int main(int argc, char **argv) {
             int previous_pid = ai_pid;
             read_ham_state(&ham_restarts, &ai_pid);
             /* Also handle slay issued outside the UDP demo command path. */
-            if (veh && ((previous_pid && previous_pid != ai_pid) ||
-                        (ham_restarts && !ai_pid) || ham_restarts != last_restarts))
-                kill_wd_until_ns = tick_ns + 1800000000ULL;
+            if ((previous_pid && previous_pid != ai_pid) || (ham_restarts && !ai_pid) ||
+                (seq && ham_restarts != last_restarts))
+                kill_wd_ticks = recovery_ticks;
         }
 #endif
         /* Broadcast JSON every two control ticks. Never repeat the 1024-entry

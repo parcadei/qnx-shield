@@ -1823,7 +1823,11 @@
             heading('Mutant gate · ' + (mutants ? mutants.killed + '/' + mutants.total_mutants : '—')) +
             table(
               ['ID', 'Category', 'Status'],
-              (mutants?.mutants || []).map((m) => [m.id, m.category, m.status])
+              (mutants?.mutants || []).map((m) => [
+                m.id,
+                m.category === 'Fail-Closed NaN Guard' ? 'Fail-Closed Not-a-Number Guard' : m.category,
+                m.status,
+              ])
             ),
           () =>
             heading('Black-Box · SHA-256 chain head') +
@@ -2018,7 +2022,7 @@
         $('#rawSpeedBar').style.width = pct(rawV);
         $('#impacts').textContent = num(sim.unfiltered.hits) + ' IMPACTS';
         $('#clampCount').textContent = num(stats.clamps);
-        $('#warrant').textContent = 'WARRANT: ' + (stats.w_ok > 0 ? 'VERIFIED' : '—');
+        $('#warrant').textContent = 'WARRANT: ' + num(stats.w_ok) + ' OK · ' + num(stats.w_rej) + ' REJ';
         const median = num(stats.p50_ns) / 1000;
         $('#median').textContent = 'p50 ' + median.toFixed(2) + ' µs';
         $('#rrTime').textContent = (stats.rr_ns == null ? '—' : rrPeak.toFixed(1)) + ' µs';
@@ -5794,7 +5798,8 @@ void main(){
       const neutral = () => [0, 0, 0, 0, 0, 0];
       let pilot = neutral(), lastDrive = -Infinity;
       function setFree(enabled) {
-        if (enabled === free) return;
+        // A second cockpit can own the plant's manual lease.
+        if (enabled === free && (enabled || !sim.manual)) return;
         free = enabled;
         select('#control', +free);
         if (!free) releaseKeys();
@@ -5894,6 +5899,10 @@ void main(){
       });
       window.addEventListener('blur', releaseKeys);
       window.addEventListener('pagehide', releaseKeys);
+      // Don't let a background tab keep overriding another cockpit's AUTO run.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && free) setFree(false);
+      });
       function spawnAt(clientX, clientY) {
         const rect = canvas.getBoundingClientRect(),
           u = ((clientX - rect.left) / rect.width) * sides.length,
@@ -6000,6 +6009,9 @@ void main(){
       }
       $('#demo').onclick = () => {
         if (demoTimer) return;
+        // The tour compares autonomous trajectories, even when launched from FREE.
+        setFree(false);
+        setViewport(0);
         const start = performance.now();
         let step = -1;
         $('#demo').disabled = true;
