@@ -20,3 +20,4 @@ proofs/.lake/
 *.olean
 *.ilean
 *.trace
+tools/bake_models
