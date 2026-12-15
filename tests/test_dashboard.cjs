@@ -135,7 +135,7 @@ test('hotbar labels, clicks and non-repeating shortcuts use the same simulator c
   assert.deepEqual(buttons.map(b => b.key), ['1', '2', '3', '4']);
   const sent = [], ctx = {
     window: { addEventListener(_, fn) { ctx.press = fn; } },
-    dialog: {}, keyMap: {}, sim: {}, command(data) { sent.push({ ...data }); },
+    dialog: {}, briefing: { open: false }, keyMap: {}, sim: {}, command(data) { sent.push({ ...data }); },
     all: () => buttons, $: selector => buttons.find(b => selector.includes('"' + b.key + '"')),
   };
   runInNewContext(section('const cpuLoad =', "$('#respawn').onclick") +
@@ -143,6 +143,9 @@ test('hotbar labels, clicks and non-repeating shortcuts use the same simulator c
   for (const b of buttons) {
     const e = { key: b.key, target: {} };
     ctx.press(e);
+    ctx.briefing.open = true;
+    ctx.press(e);
+    ctx.briefing.open = false;
     ctx.press({ ...e, repeat: true });
     ctx.press({ ...e, ctrlKey: true });
     ctx.press({ ...e, target: { matches: () => true } });
@@ -183,4 +186,60 @@ test('Manual Rover follows confirmed heading through full lock, braking and reve
   // Re-rendering one guest sample cannot integrate extra yaw.
   for (let i = 0; i < 20; i++) render();
   assert(Math.abs(rig.yaw + .1) < 1e-8);
+});
+
+test('Mission briefing uses one pausable clock and stays out of guided and Zen views', () => {
+  const nodes = {}, $ = id => nodes[id] ??= {};
+  let clock, tick, dismiss, zen = false;
+  const modal = $('#briefing');
+  modal.showModal = () => { modal.open = true; };
+  modal.addEventListener = (event, fn) => { assert.equal(event, 'close'); dismiss = fn; };
+  modal.close = () => { modal.open = false; dismiss(); };
+  $('#briefBar').animate = (_, options) => {
+    assert.equal(options.duration, 5000);
+    return clock = {
+      currentTime: 0, playState: 'running',
+      pause() { this.playState = 'paused'; },
+      play() { this.playState = 'running'; },
+      cancel() { this.playState = 'idle'; },
+    };
+  };
+  const ctx = {
+    $, sim: { veh: 0, scen: 0 }, demoTimer: null,
+    document: { body: { classList: { contains: () => zen } } },
+    setInterval(fn) { tick = fn; return 1; },
+    clearInterval(id) { assert.equal(id, 1); tick = null; },
+  };
+  runInNewContext('const ' + section("missions = ['8-Obs", 'const canvas =') +
+    section('const briefings =', "buttons('#missions'"), ctx);
+  const info = $('#briefInfo'), pause = $('#briefPause'), status = $('#briefStatus');
+  ctx.demoTimer = 1;
+  info.onclick();
+  ctx.demoTimer = null;
+  zen = true;
+  info.onclick();
+  assert.equal(clock, undefined);
+  zen = false;
+  for (const veh of [0, 1]) {
+    for (let scen = 0; scen < 6; scen++) {
+      ctx.sim = { veh, scen };
+      info.onclick();
+      assert.equal($('#briefVehicle').textContent, veh ? 'DRONE' : 'ROVER');
+      assert.ok($('#briefChallenge').textContent && $('#briefProof').textContent);
+      assert.equal(status.textContent, 'Auto-closing in 5s');
+      clock.currentTime = 1250;
+      tick();
+      assert.equal(status.textContent, 'Auto-closing in 4s');
+      pause.onclick();
+      assert.equal(clock.playState, 'paused');
+      assert.equal(pause.textContent, 'Resume');
+      pause.onclick();
+      assert.equal(clock.playState, 'running');
+      if (scen % 2) clock.onfinish();
+      else $('#briefClose').onclick();
+      assert.equal(modal.open, false);
+      assert.equal(clock.playState, 'idle');
+      assert.equal(tick, null);
+    }
+  }
 });

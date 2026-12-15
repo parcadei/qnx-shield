@@ -702,6 +702,44 @@
       dialog h2 {
         font-size: 16px;
       }
+      #briefInfo {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 1px solid var(--edge);
+        border-radius: 50%;
+        color: var(--ice);
+        font: italic bold 16px Georgia, serif;
+      }
+      #briefing {
+        width: min(490px, 92vw);
+        height: fit-content;
+        max-height: 90dvh;
+        padding: clamp(18px, 3vw, 28px);
+        background: linear-gradient(135deg, #193239ed, #101d2af5 45%, #0a131ef5);
+        border-color: #b6f9ee42;
+        box-shadow: inset 0 1px #ffffff12, 0 24px 80px #0009;
+      }
+      #briefing::backdrop { background: #02091180; backdrop-filter: none; }
+      @media (prefers-reduced-motion: no-preference) {
+        #briefing[open] { animation: briefIn .2s ease-out; }
+        @keyframes briefIn { from { opacity: 0; transform: translateY(8px); } }
+      }
+      #briefing .micro { letter-spacing: .12em; color: var(--mint); }
+      #briefVehicle {
+        border: 1px solid var(--edge);
+        border-radius: 5px;
+        padding: 4px 7px;
+        color: var(--ice);
+      }
+      #briefClose { margin-left: auto; width: 34px; padding: 0; font: 24px/1 sans-serif; }
+      #briefTitle { margin: 3px 0 22px; font-size: 30px; letter-spacing: -.03em; }
+      #briefing p { font-size: 15px; line-height: 1.45; margin: 5px 0 20px; }
+      #briefing .challenge { color: var(--gold); }
+      #briefTrack { height: 3px; background: var(--edge); border-radius: 2px; overflow: hidden; }
+      #briefBar { height: 100%; background: var(--mint); transform-origin: left; }
+      #briefStatus { margin-top: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+      #briefPause { margin: 12px 0 0 auto; min-width: 88px; border-color: var(--edge); }
       #tabs {
         overflow: auto;
         flex-wrap: wrap;
@@ -1463,9 +1501,26 @@
       </div>
       <div class="row">
         <div class="row" id="missions"><span class="micro">MISSION</span></div>
+        <button id="briefInfo" aria-label="Mission briefing" title="Mission briefing" aria-haspopup="dialog">i</button>
         <nav id="weather" class="group" aria-label="Environment"></nav>
       </div>
     </footer>
+    <dialog id="briefing" class="glass" aria-labelledby="briefTitle" aria-describedby="briefChallenge briefProof">
+      <div class="row micro">
+        <span id="briefNumber"></span><span id="briefVehicle"></span>
+        <button id="briefClose" aria-label="Close mission briefing">×</button>
+      </div>
+      <h2 id="briefTitle"></h2>
+      <div class="micro challenge">THE CHALLENGE</div>
+      <p id="briefChallenge"></p>
+      <div class="micro">WHAT QNX-SHIELD PROVES</div>
+      <p id="briefProof"></p>
+      <div id="briefTrack"><div id="briefBar"></div></div>
+      <div class="row">
+        <span id="briefStatus"></span>
+        <button id="briefPause" autofocus>Pause</button>
+      </div>
+    </dialog>
     <dialog id="receipts" class="glass" aria-labelledby="receiptTitle">
       <h2 id="receiptTitle">
         <span data-icon="shield"></span>QNX-SHIELD · RECEIPTS<button aria-label="Close receipts" id="close">
@@ -1636,9 +1691,77 @@
         for (const close of all('[data-close="' + key + '"]')) close.onclick = button.onclick;
       }
       buttons('#cameras', cameras, (i) => setCamera(i), ['iso', 'chase', 'orbit']);
+      const briefings = [
+        ['Patrols cross the route through two CLEAR PASSAGE gates.',
+          'A 16-sweep HOCBF-QP uses 0.90 s of lookahead to steer through both gantries.'],
+        ['Two threats close in from opposite sides of the corridor.',
+          'The rollout compares escape lanes before the gap closes.'],
+        ['A fast mover cuts across the route from behind a pillar.',
+          'QNX OS 8.0 IPC sends the command to the Shield for a sub-ms clamp.'],
+        ['Three pursuers steer toward the rover’s predicted position.',
+          'The Directional-KE barrier limits closing speed while preserving lateral escape.'],
+        ['High-speed cross traffic rebounds off the patrol boundaries.',
+          'The rollout uses momentum to predict where paths will cross.'],
+        ['With braking reduced, the planner adds a 50 Hz oscillation.',
+          'The Wald SPRT chatter-brake tests distinguish repeated reversals from normal steering.'],
+      ];
+      // Flight missions use the same patrol layout; highlight a different
+      // encounter on that course rather than claiming a third interceptor.
+      const flightBriefings = [
+        ['Crossing patrols crowd the flight path through both CLEAR PASSAGE gantries.',
+          'The 16-sweep 3D HOCBF-QP looks 0.60–1.00 s ahead to thread both gates.'],
+        ['Two interceptors converge on the drone from opposite sides.',
+          'The 3D rollout compares escape lanes in altitude as well as heading.'],
+        ['A patrol can cross the flight path just beyond a gate.',
+          'QNX OS 8.0 IPC routes sudden thrust changes through the Shield for a sub-ms clamp.'],
+        ['In flight, two interceptors pursue the drone among crossing patrols.',
+          'The Directional-KE barrier limits closing speed in all three dimensions.'],
+        ['Patrols rebound across the drone’s climb and descent paths.',
+          'The 3D rollout predicts how momentum carries the drone across patrol paths.'],
+        briefings[5],
+      ];
+      const briefing = $('#briefing'), pauseBrief = $('#briefPause');
+      const briefDuration = 5000;
+      function showBrief(i) {
+        if (demoTimer || document.body.classList.contains('zen') || briefing.open) return;
+        const flying = sim.veh === 1;
+        $('#briefNumber').textContent = 'MISSION 0' + i + ' / BRIEFING';
+        $('#briefVehicle').textContent = flying ? 'DRONE' : 'ROVER';
+        $('#briefTitle').textContent = missions[i];
+        const [challenge, proof] = (flying ? flightBriefings : briefings)[i];
+        $('#briefChallenge').textContent = challenge;
+        $('#briefProof').textContent = proof;
+        pauseBrief.textContent = 'Pause';
+        briefing.showModal();
+        // The bar is the clock: pause, text and dismissal share one timeline.
+        const clock = $('#briefBar').animate({ transform: ['scaleX(1)', 'scaleX(0)'] },
+          { duration: briefDuration, fill: 'forwards' });
+        const status = $('#briefStatus');
+        function updateBrief() {
+          const seconds = Math.ceil((briefDuration - clock.currentTime) / 1000);
+          const label = clock.playState === 'paused' ? 'Paused · ' + seconds + 's left' : 'Auto-closing in ' + seconds + 's';
+          if (status.textContent !== label) status.textContent = label;
+        }
+        pauseBrief.onclick = () => {
+          if (clock.playState === 'paused') clock.play();
+          else clock.pause();
+          pauseBrief.textContent = clock.playState === 'paused' ? 'Resume' : 'Pause';
+          updateBrief();
+        };
+        updateBrief();
+        const tick = setInterval(updateBrief, 100);
+        clock.onfinish = () => briefing.close();
+        briefing.addEventListener('close', () => {
+          clearInterval(tick);
+          clock.cancel();
+        }, { once: true });
+      }
+      $('#briefClose').onclick = () => briefing.close();
+      $('#briefInfo').onclick = () => showBrief(sim.scen);
       buttons('#missions', missions, (i) => {
         select('#missions', i);
         command({ scenario: i });
+        showBrief(i);
       });
       buttons('#weather', conditions, setCond, ['sun', 'wet', 'storm']);
       $('#cameras').title = 'Tab · Cycle camera';
@@ -5867,7 +5990,7 @@ void main(){
         resetChart();
       };
       window.addEventListener('keydown', (e) => {
-        if (dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (dialog.open || briefing.open || e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.target.isContentEditable || e.target.matches?.('input, textarea, select')) return;
         const k = e.key.toLowerCase();
         const motion = keyMap[k] || (sim.veh === 1 && (k === 'q' || k === 'e'));

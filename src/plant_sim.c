@@ -828,18 +828,20 @@ static void drive_command(int veh, int manual, int braking, double ax, double ay
     double chatter = g_scenario == 5 ? (((seq / 2u) & 1u) ? 2.8 : -2.8) : 0.0;
     /* Saturate the desired velocity as one vector. Independent altitude
      * saturation made XY arrive early and orbit beneath steep climbs. */
+    /* Fly through the capture volume. This floor is a planner request,
+     * never a lower bound on the filtered velocity or the warrant. */
+    const double approach = 4.8;
+    double range = hypot(dist, dz);
     if (veh) {
-        /* Brake along the entire approach vector, not independently at each axis. */
-        double range = hypot(dist, dz);
         double brake = 0.70 * actuator_limit(SHIELD_MODE_HUMAN_COLLAB, veh);
-        double cruise = fmin(speed, sqrt(2 * brake * range));
-        double gain = fmin(cruise / range, 2.6);
+        double cruise = fmin(sqrt(2 * brake * range), 2.6 * range);
+        double gain = fmin(speed, fmax(approach, cruise)) / range;
         *out_x = 4.5 * (gain * dx - vx) + chatter;
         *out_y = 4.5 * (gain * dy - vy) - chatter;
         *out_z = clamp_axis(4.5 * (gain * dz - vz), SHIELD_CLIMB_ACCEL);
         return;
     }
-    double gain = fmin(speed / hypot(dist, dz), 2.0);
+    double gain = fmin(speed, fmax(approach, 2.0 * range)) / range;
     *out_z = 3.2 * (gain * dz - vz);
     *out_x = 3.2 * (gain * dx - vx) + chatter;
     *out_y = 3.2 * (gain * dy - vy) - chatter;
@@ -962,11 +964,11 @@ int main(int argc, char **argv) {
     int n_obs = 7;
 
     /* Pass both apertures before climbing outside the truss footprint.
-     * The offset return challenges the unfiltered controller at a leg. */
+     * Leave 10 m at the end turns, 9 m at the side and 6 m above the climb. */
     const double route[][3] = {
-        {-12,0,3.5}, {12,0,3.5}, {23,0,3.5}, {23,9,17},
-        {0,12,SHIELD_ARENA_Z_MAX - 0.25}, {-22,8,19}, {-22,9.6,3.5}, {-5,0,3.5},
-        {12,0,3.5}, {23,0,3.5}, {12,0,3.5}, {-12,0,3.5}, {-23,0,3.5}
+        {-12,0,3.5}, {12,0,3.5}, {20,0,3.5}, {20,9,17},
+        {0,11,SHIELD_ARENA_Z_MAX - 6.0}, {-20,10,19}, {-20,-2,3.5}, {-5,0,3.5},
+        {12,0,3.5}, {16,0,3.5}, {12,0,3.5}, {-12,0,3.5}, {-20,0,3.5}
     };
     int wp_idx = 0;
     double capture[3] = {0};
