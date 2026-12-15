@@ -1133,7 +1133,7 @@ int main(int argc, char **argv) {
         /* Advance waypoint when QNX-Shield robot reaches goal */
         const double *goal = route[wp_idx];
         double planar = hypot(goal[0]-sx, goal[1]-sy);
-        const double capture_radius = veh ? (driving ? 1.15 : SHIELD_CAPTURE_RADIUS) : 1.45;
+        const double capture_radius = veh ? (driving ? 1.15 : SHIELD_CAPTURE_RADIUS) : 1.85;
         /* Score both bodies at plant rate, including the tick on which the
          * shared target advances. A wreck cannot collect a later objective. */
         if (!raw_reached && u_hp > 0) {

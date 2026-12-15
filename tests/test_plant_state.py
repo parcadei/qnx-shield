@@ -77,7 +77,7 @@ class PlantStateTest(PlantPair):
                         self.until(lambda f: f['shield']['x'] > -16)
                         self.send('pilot=1,0,0,0,0,0')
                     f = self.until(lambda f: f['captures'] > 0)
-                    radius = (1.15 if manual else 1.05) if vehicle else 1.45
+                    radius = (1.15 if manual else 1.05) if vehicle else 1.85
                     self.assertEqual((f['manual'], f['captureRadius']), (manual, radius))
                     self.assertEqual((f['captures'], f['shield']['hits']), (1, 0))
                     self.assertEqual(f['goal'][0], 12)

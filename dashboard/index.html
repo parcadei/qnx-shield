@@ -1360,28 +1360,56 @@
         .altimeter { height: 20%; top: 43%; width: 7px; font-size: 8px; }
         .altimeter b { font-size: 9px; padding: 2px; }
       }
+      #physics {
+        width: fit-content;
+        max-width: 100%;
+        margin: 8px auto 0;
+        padding: 6px 11px;
+        border: 1px solid #86d9ff66;
+        border-radius: 20px;
+        background: #071521ef;
+        color: #ace5ff;
+        font: 650 clamp(10px, .81vw, 12px)/1.35 var(--mono);
+        text-align: center;
+      }
       body .wing.kernelCard {
         --accent: var(--gold);
-        padding: 9px 11px;
-        width: min(46vw, 245px);
+        padding: 12px 14px;
+        width: min(22vw, 296px);
         border-top: 2px solid var(--accent);
         border-left-color: #ed774f99;
-        font: 500 11px/16px var(--mono);
+        background: linear-gradient(125deg, #12202ff5, #080f19ee);
+        font: 600 11px/16px var(--mono);
         color: #cbdbe9;
-        max-height: min(236px, 35vh);
+        max-height: calc(var(--dock-top, 80vh) - var(--gap) - 87px);
       }
       #shieldKernel { --accent: var(--mint); right: var(--gap); border-left-color: var(--edge); border-right-color: #62fbc799; }
-      .kernelCard h2 { color: var(--accent); font-size: 11px; letter-spacing: 0; margin: 0 0 3px; gap: 2px; }
-      .kernelCard .readout { font: inherit; justify-content: space-between; gap: 3px; }
-      .kernelCard b { color: var(--accent); }
-      .kernelCard .trace { height: 30px; margin: 3px 0; fill: none; }
+      body .kernelCard h2 { color: var(--accent); font-size: 14px; letter-spacing: 0; margin: 0; gap: 3px; }
+      .kernelCard .subtitle { font: 500 12px/18px var(--mono); color: #b1c5d9; margin: 2px 0 9px; }
+      body .kernelCard .readout {
+        font: inherit;
+        letter-spacing: .025em;
+        justify-content: space-between;
+        gap: 4px;
+        flex-wrap: wrap;
+        padding: 6px 0;
+        border-top: 1px solid var(--edge);
+      }
+      .kernelCard b { font-size: 13px; color: var(--accent); letter-spacing: 0; }
+      body .kernelCard .trace { height: 34px; margin: 0 0 6px; fill: none; }
       .trace path { vector-effect: non-scaling-stroke; }
-      .kernelCard #ham { margin: 4px 0; padding: 3px 0; }
-      .kernelCard #feed { height: 30px; margin-top: 2px; font: 10px/15px var(--mono); }
-      #shieldKernel:not([hidden]) ~ #shieldAlt { top: 49%; height: 19%; }
+      .kernelCard .hudSpeedBar { margin: 0 0 10px; }
+      .kernelCard #warrant, .kernelCard #ham { display: block; width: 100%; font-size: 12px; margin: 0; padding: 0; border: 0; }
+      .kernelCard #feed { height: 34px; margin: 0; font: 11px/17px var(--mono); }
+      .aerial #kernel:not([hidden]) ~ #rawAlt,
+      .aerial #shieldKernel:not([hidden]) ~ #shieldAlt {
+        top: calc(var(--dock-top) - 21vh);
+        height: 15vh;
+      }
       #shieldKernel:not([hidden]) ~ #proofs:not([hidden]) ~ #shieldAlt { display: none; }
-      @media (max-width: 1179px), (max-height: 740px) {
-        #shieldKernel:not([hidden]) ~ #shieldAlt { display: none; }
+      @media (max-width: 1179px), (max-height: 739px) {
+        .aerial #kernel:not([hidden]) ~ #rawAlt,
+        .aerial #shieldKernel:not([hidden]) ~ #shieldAlt { display: none; }
       }
       #shieldKernel:not([hidden]) ~ #proofs {
         top: var(--below-kernel);
@@ -1389,9 +1417,17 @@
       }
       @media (min-width: 1180px) and (min-height: 700px) {
         body .wing.kernelCard { top: calc(var(--gap) + 75px); }
-        body:not(.single):has(#kernel:not([hidden])) #raw { left: calc(25% + 132px); }
-        body:not(.single):has(#shieldKernel:not([hidden])) #protected { left: calc(75% - 132px); }
+        body:not(.single):has(#toggleK[aria-pressed="true"]) .count {
+          padding-left: 6px;
+          font-size: 10px;
+        }
+        body:not(.single):has(#toggleK[aria-pressed="true"]) .badge {
+          max-width: calc(50vw - min(22vw, 296px) - 54px);
+        }
+        body:not(.single):has(#kernel:not([hidden])) #raw { left: calc(25% + min(11vw, 148px)); }
+        body:not(.single):has(#shieldKernel:not([hidden])) #protected { left: calc(75% - min(11vw, 148px)); }
         body:not(.single):has(#toggleK[aria-pressed="true"]) .label {
+          flex-wrap: wrap;
           font-size: clamp(10px, .8vw, 12px);
           letter-spacing: .02em;
           padding-inline: 9px;
@@ -1399,7 +1435,18 @@
         }
       }
       @media (max-width: 1179px), (max-height: 699px) {
-        body .wing.kernelCard { top: var(--below-badges); max-height: min(29vh, 220px); }
+        body .wing.kernelCard {
+          top: var(--below-badges);
+          width: min(46vw, 310px);
+          max-height: calc(var(--dock-top, 80vh) - var(--below-badges) - 10px);
+        }
+      }
+      @media (max-height: 850px), (max-width: 1300px) {
+        body .wing.kernelCard { padding: 9px 12px; }
+        body .kernelCard .readout { padding: 4px 0; gap: 2px; }
+        body .kernelCard .trace { height: 27px; margin-bottom: 4px; }
+        .kernelCard .subtitle { font-size: 11px; margin-bottom: 6px; }
+        .kernelCard .hudSpeedBar { margin-bottom: 7px; }
       }
       #driveSpeed { margin-left: 5px; min-width: 8ch; text-align: right; font: 600 12px var(--mono); color: var(--mint); }
       .aerial #drive { padding-inline: 7px; gap: 2px; flex-wrap: nowrap; }
@@ -1442,28 +1489,30 @@
       </section>
     </div>
     <aside id="kernel" class="wing glass kernelCard" hidden>
-      <h2>UNFILTERED · SCHED_RR 10r<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
-      <div>PRIORITY 10r · UNPROTECTED</div>
-      <div class="readout">WAKE JITTER <b id="rrTime">— µs</b></div>
+      <h2>UNFILTERED AI · 10r<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
+      <div class="subtitle">No safety filter · Shares CPU</div>
+      <div class="readout">CPU WAIT JITTER <b id="rrTime">— µs</b></div>
       <svg class="trace" viewBox="0 0 240 52" preserveAspectRatio="none" aria-label="10r peak wake delay in microseconds">
         <path id="jitter" stroke="var(--gold)" />
       </svg>
-      <div class="readout">CBF: BYPASSED <b id="rawSpeed">— m/s</b></div>
+      <div class="readout">SPEED <b id="rawSpeed">— m/s</b></div>
       <div class="hudSpeedBar" aria-hidden="true"><i id="rawSpeedBar"></i></div>
-      <div class="readout">WARRANT: NONE <b id="impacts">— IMPACTS</b></div>
+      <div class="readout">SAFETY FILTER <b>BYPASSED</b></div>
+      <div class="readout">COLLISIONS <b id="impacts">—</b></div>
     </aside>
     <aside id="shieldKernel" class="wing glass kernelCard" hidden>
-      <h2>QNX-SHIELD · SCHED_FIFO 50f<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
-      <div title="Launch priority; QNX IPC may inherit the caller’s priority">PRIORITY 50f · /dev/cbf_shield</div>
-      <div class="readout">SOLVE TIME <b id="median">p50 — µs</b></div>
+      <h2>QNX-SHIELD · 50f Real-Time<button data-close="K" aria-label="Hide kernel HUD">−</button></h2>
+      <div class="subtitle" title="Launch priority; QNX IPC may inherit the caller’s priority">/dev/cbf_shield · Preempts CPU Bomb</div>
+      <div class="readout">FILTER LATENCY <b id="median">p50 — µs</b></div>
       <svg class="trace" viewBox="0 0 240 52" preserveAspectRatio="none" aria-label="Median solver latency in microseconds">
         <path id="solve" stroke="var(--mint)" />
       </svg>
-      <div class="readout">CBF CLAMPS <b id="clampCount">—</b></div>
-      <div class="readout"><span id="warrant">WARRANT: —</span><b id="shieldSpeed">— m/s</b></div>
+      <div class="readout">SPEED <b id="shieldSpeed">— m/s</b></div>
       <div class="hudSpeedBar" aria-hidden="true"><i id="shieldSpeedBar"></i></div>
-      <div id="ham">HAM PID — · — Restarts</div>
-      <div class="micro">slog2 · EVENT FEED</div>
+      <div class="readout">UNSAFE CMDS BLOCKED <b id="clampCount">—</b></div>
+      <div class="readout">SIGNED WARRANTS <b id="warrant">— Valid · — Forged</b></div>
+      <div class="readout">AUTO-RECOVERY (HAM) <b id="ham">PID — · — restarts</b></div>
+      <div class="readout">LIVE QNX LOG (slog2)</div>
       <div id="feed" role="log"></div>
     </aside>
     <aside id="proofs" class="wing glass" hidden>
@@ -1621,6 +1670,9 @@
           text = document.createElement('span');
         stamp.textContent = new Date().toTimeString().slice(0, 8);
         text.textContent = text.title = String(message).slice(0, 300);
+        const latest = feed.firstElementChild;
+        if (latest && latest.firstChild.textContent === stamp.textContent &&
+            latest.lastChild.textContent === text.textContent) return;
         text.style.color = color;
         row.append(stamp, text);
         feed.prepend(row);
@@ -1678,8 +1730,9 @@
       buttons('#vehicles', ['ROVER', 'DRONE'], requestVehicle);
       select('#vehicles', 0);
       buttons('#views', views, setViewport);
-      setViewport(0);
       function syncKernel() {
+        const badge = $(viewport === 1 ? '#protected' : '#raw');
+        if (physics.parentNode !== badge) badge.append(physics);
         const active = $('#toggleK').getAttribute('aria-pressed') === 'true';
         $('#kernel').hidden = !active || !sides.includes(0);
         $('#shieldKernel').hidden = !active || !sides.includes(1);
@@ -1784,6 +1837,23 @@
       tactical.id = 'tactical';
       tactical.hidden = true;
       $('#protected').append(tactical);
+      const physics = document.createElement('div');
+      physics.id = 'physics';
+      physics.hidden = true;
+      setViewport(0);
+
+      function updatePhysics() {
+        physics.hidden = !sim.cond;
+        if (!sim.cond) return;
+        const wind = hypot(sim.wx, sim.wy).toFixed(1) + ' m/s²';
+        const grip = num(sim.mu, 1);
+        const label = sim.veh
+          ? sim.cond === 1 ? 'WIND SHEAR · CROSSWIND ' + wind
+            : 'DOWNDRAFT · ' + num(sim.wz).toFixed(1).replace('-', '−') + ' m/s² VERTICAL'
+          : (sim.cond === 1 ? 'WET ICE' : 'STORM') + ' · GRIP μ = ' + grip.toFixed(2) +
+            (sim.cond === 1 ? ' (' + (1 / grip).toFixed(1) + '× braking)' : ' · GUST ' + wind);
+        if (physics.textContent !== label) physics.textContent = label;
+      }
 
       // The bridge supplies the interval proof receipt. The core theorem index is
       // bundled from CBFShieldInvariant.lean, not a claim of a live compiler run.
@@ -2132,10 +2202,12 @@
         $('#median').textContent = 'p50 — µs';
         $('#rrTime').textContent = '— µs';
       }
+      const jitterFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       function updateChart(stats) {
         rrPeak = max(rrPeak, num(stats.rr_ns) / 1000);
         if (historyUS.length && performance.now() - lastChart < 85) return;
         lastChart = performance.now();
+        updatePhysics();
         const speedMag = (r) => hypot(r.vx, r.vy, sim.veh ? num(r.vz) : 0);
         const pct = (v) => clamp((v / 15) * 100, 0, 100).toFixed(1) + '%';
         const drvV = speedMag(driverSide() ? sim.shield : sim.unfiltered);
@@ -2147,12 +2219,12 @@
         $('#shieldSpeedBar').style.width = pct(shV);
         $('#rawSpeed').textContent = rawV.toFixed(1) + ' m/s';
         $('#rawSpeedBar').style.width = pct(rawV);
-        $('#impacts').textContent = num(sim.unfiltered.hits) + ' IMPACTS';
-        $('#clampCount').textContent = num(stats.clamps);
-        $('#warrant').textContent = 'WARRANT: ' + num(stats.w_ok) + ' OK · ' + num(stats.w_rej) + ' REJ';
+        $('#impacts').textContent = num(sim.unfiltered.hits).toLocaleString('en-US');
+        $('#clampCount').textContent = num(stats.clamps).toLocaleString('en-US');
+        $('#warrant').textContent = num(stats.w_ok).toLocaleString('en-US') + ' Valid · ' + num(stats.w_rej).toLocaleString('en-US') + ' Forged';
         const median = num(stats.p50_ns) / 1000;
         $('#median').textContent = 'p50 ' + median.toFixed(2) + ' µs';
-        $('#rrTime').textContent = (stats.rr_ns == null ? '—' : rrPeak.toFixed(1)) + ' µs';
+        $('#rrTime').textContent = (stats.rr_ns == null ? '—' : jitterFormat.format(rrPeak)) + ' µs';
         historyUS.push([median, rrPeak]);
         rrPeak = 0;
         if (historyUS.length > 80) historyUS.shift();
@@ -2612,7 +2684,7 @@
         }
         const stats = { ...old.stats, ...d.stats };
         for (const k of ['ai_pid', 'ham_restarts', 'w_rej']) if (d[k] != null) stats[k] = d[k];
-        const ham = 'HAM PID ' + (stats.ai_pid || '—') + ' · ' + num(stats.ham_restarts) + ' Restarts';
+        const ham = 'PID ' + (stats.ai_pid || '—') + ' · ' + num(stats.ham_restarts).toLocaleString('en-US') + ' restarts';
         if ($('#ham').textContent !== ham) $('#ham').textContent = ham;
         const obs = Array.isArray(d.obs)
           ? d.obs
@@ -2667,7 +2739,7 @@
           for (const side of [0, 1]) burst(side, crate.tx, crate.ty, 4, true);
           impactSound(crate.tx, max(3, abs(num(crate.vz))), true, crate.ty);
           if (hypot(max(0, abs(s.x-crate.tx)-crate.r), max(0, abs(s.y-crate.ty)-crate.r)) > .25)
-            logEvent('3D-DROP · shield evaded', 'var(--mint)');
+            logEvent('QNX-SHIELD EVADED 3D CRATE', 'var(--mint)');
         }
         if (!first && stats.ham_restarts > num(old.stats.ham_restarts)) {
           logEvent('HAM · AI restarted', 'var(--mint)');
@@ -2977,13 +3049,13 @@ void main(){
     float grade=panel.b+.042*gravel.y;
     float footprint=length(fwidth(p));
     if(wet){
-      float level=weather==2?.607:.538;
+      float level=weather==2?.65:.576;
       pool=(1.-smoothstep(level-.062,level+.045,grade))*(1.-plate);
-      float resolved=1.-smoothstep(.009,.039,footprint);
+      float resolved=1.-smoothstep(.014,.061,footprint);
       if(pool*resolved>.001){
         float t=clockTime*(weather==2?1.62:1.);
-        vec2 rings=impact(p*1.67,t)+impact(st*2.3+.53,t*1.14);
-        ripple=pool*resolved*rings*(weather==2?.081:.058);
+        vec2 rings=impact(p*1.16,t)+impact(st*1.78+.53,t*1.14);
+        ripple=pool*resolved*rings*(weather==2?.132:.101);
       }
     }
     xy=(xy*.69+gravel*.127+vec2(chips,-chips)*.055)*(1.-plate*.83);
@@ -2991,7 +3063,7 @@ void main(){
     n=normalize(vec3(xy.x+ripple.x,1.,xy.y+ripple.y));
     rough=clamp(.61+.51*(grade-.59)+roughNoise*.34,.36,.87);
     rough=mix(rough,.32,plate);
-    if(wet)rough=mix(rough*.68,.071+.012*float(weather),pool);
+    if(wet)rough=mix(rough*.54,.051+.009*float(weather),pool);
     vec2 edges=abs(p-round(p/vec2(3.,2.))*vec2(3.,2.));
     float joint=min(edges.x,edges.y),aa=max(.001,fwidth(joint));
     float seam=(1.-smoothstep(.003,.009+aa,joint))*.012/(.012+aa);
@@ -3125,7 +3197,7 @@ void main(){
   }
   if(type==1){
     // Resolve local geometry with the planar pass, and use the HDR dome
-    // for far-field radiance. Water IOR 1.333 gives 2% normal reflectance.
+    // for far-field radiance. Lift the reflection floor for overhead cameras.
     vec2 uv=gl_FragCoord.xy/resolution+n.xz*mix(.08,.17,pool);
     vec2 spread=vec2(.031,.081)*rough*rough+.00035;
     vec3 planar=texture(mirror,uv).rgb*.36;
@@ -3134,8 +3206,9 @@ void main(){
     float inside=smoothstep(.0,.05,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
     float local=mix(.22,.91,pool)*inside;
     vec3 reflectedLight=mix(env,planar,local);
-    vec3 reflectance=mix(F,vec3(.0204+.9796*fres),pool);
+    vec3 reflectance=mix(F,vec3(.13+.87*fres),pool);
     color=color*(1.-pool*reflectance)+reflectedLight*reflectance*(1.-.64*rough);
+    color+=vec3(.34,.58,.78)*length(ripple);
   }
   color+=vec3(4.,.37,.018)*heat;
   if(P.y<0.)color*=.28;
@@ -3151,8 +3224,9 @@ layout(location=2) in vec4 shape;
 layout(location=3) in vec2 phase;
 uniform mat4 vp;
 uniform vec3 rightDir,upDir;
-uniform float pixelSize,uTime,shutter;
-uniform vec3 velocity,drift;
+uniform float pixelSize,uTime,shutter,flowTime;
+uniform vec3 velocity,drift,weatherEye;
+uniform bool overview;
 uniform int weatherPass;
 out vec2 uv;
 flat out vec4 params;
@@ -3165,12 +3239,32 @@ void main(){
     float k=phase.x;
     bool air=weatherPass==2;
     vec3 extent=vec3(${bay.width}.,${bay.height}.,${bay.depth}.);
-    p=mod(center+(drift+velocity*uTime)*(.67+.5*k),extent)-extent*vec3(.5,0.,.5);
-    endPoint=p-velocity*shutter*(.8+.4*k);
-    radius=air?.009:.006;
-    params=vec4(air?4.:3.,air?.32+.4*k:.19+.28*k,0.,0.);
+    if(!air)extent.y=12.;
+    vec3 parcel=center+(drift+velocity*uTime)*(.67+.5*k);
+    // Tile a small fraction of the world-space field near the camera, so
+    // foreground drops remain visible even when walls occlude the far deck.
+    bool nearField=!overview&&gl_InstanceID%5==0;
+    if(nearField){
+      extent=air?vec3(21.,14.,21.):vec3(16.,9.,16.);
+      p=mod(parcel-weatherEye,extent)+weatherEye-.5*extent;
+    }else p=mod(parcel,extent)-extent*vec3(.5,0.,.5);
+    // Cross-deck shear remains legible looking directly into the wind.
+    // Keep the distant field aligned with the measured acceleration.
+    vec3 motion=velocity;
+    if(nearField&&air&&velocity.y==0.){
+      vec3 local=mod(center+vec3(flowTime*(8.+5.*k),0.,0.),extent)-.5*extent;
+      p=weatherEye+rightDir*local.x+vec3(0.,local.y,0.)+vec3(rightDir.z,0.,-rightDir.x)*local.z;
+      motion=rightDir*(8.+5.*k);
+    }
+    endPoint=p-motion*shutter*(.8+.4*k);
+    radius=air?.018:.008;
+    params=vec4(air?4.:3.,air?.54+.4*k:.38+.42*k,0.,0.);
+    if(nearField){
+      vec3 q=abs(p-weatherEye)/extent;
+      params.y*=smoothstep(.85,2.5,length(p-weatherEye))*(1.-smoothstep(.39,.5,max(q.x,max(q.y,q.z))));
+    }
   }
-  if(params.x<1.5){
+  if(params.x<1.5||params.x>4.5){
     p+=rightDir*(uv.x*shape.x)+upDir*(uv.y*shape.y);
     if(params.x>.5)p+=(tail-center)*(.5+.5*uv.y);
   }else{
@@ -3179,6 +3273,7 @@ void main(){
     vec2 n=vec2(-d.y,d.x)/max(.00001,length(d));
     p=mix(endPoint,p,uv.y*.5+.5);
     float width=max(radius,pixelSize*(vp*vec4(p,1.)).w);
+    if(weatherPass!=0&&!overview)width*=weatherPass==2?1.65:1.22;
     p+=(rightDir*n.x+upDir*n.y)*uv.x*width;
   }
   gl_Position=vp*vec4(p,1.);
@@ -3206,8 +3301,12 @@ void main(){
   float kind=params.x,alpha=params.y,age=params.z,seed=params.w;
   if(kind>1.5){
     float hot=exp(-uv.x*uv.x*6.)*(1.-smoothstep(.64,1.,abs(uv.y)));
-    if(kind>3.5)pixel=vec4(.66,1.41,1.95,alpha*hot*(.56+.44*uv.y));
-    else if(kind>2.5)pixel=vec4(.45,.68,.93,alpha*hot);
+    if(kind>4.5){
+      float mist=max(0.,1.-dot(uv,uv));
+      pixel=vec4(.61,.81,1.,alpha*mist*mist);
+    }
+    else if(kind>3.5)pixel=vec4(1.08,1.84,2.35,alpha*hot*(.62+.38*uv.y));
+    else if(kind>2.5)pixel=vec4(.85,1.19,1.52,alpha*hot*(.78+.22*uv.y));
     else pixel=vec4(mix(vec3(4.,.45,.012),vec3(10.,5.,1.),hot),alpha*hot*(.62+.38*uv.y));
     return;
   }
@@ -3251,7 +3350,7 @@ in vec2 uv;
 out vec4 pixel;
 uniform vec3 forward,rightDir,upDir;
 uniform vec2 lens;
-uniform float flip,storm,shear,clockTime;
+uniform float flip,storm,shear,clockTime,lightning;
 uniform vec2 cloudDrift;
 uniform sampler2D grain;
 const vec3 sun=normalize(vec3(.79,.068,.61));
@@ -3343,6 +3442,7 @@ void main(){
     through*=1.-opacity;
   }
   sky=mix(sky,sky*through+cloud,smoothstep(.012,.128,h));
+  sky+=lightning*vec3(.36,.55,.91)*(1.-through)*smoothstep(.025,.19,d.y)*(.24+.76*max(0.,mu));
   sky=horizon(sky,d,mu);
   pixel=vec4(sky*mix(.29,1.,smoothstep(-.56,0.,d.y)),1.);
 }`;
@@ -4884,15 +4984,23 @@ void main(){
         }
         for (let i = rings.length - 1; i >= 0; i--) if ((rings[i].age += dt) > 0.73) rings.splice(i, 1);
       }
-      const weatherCount = 2600, sprites = new Float32Array(512 * 12);
+      const weatherCount = 4200, sprites = new Float32Array(512 * 12);
       let spriteVAO, spriteBuffer, spriteCount, weatherVAO;
       let velocity = zero, drift = zero, gustStart = 0;
+      let nextFlash = 0, lightning = 0;
       function updateWeather(t) {
+        // One soft cloud pulse shared by both views and the reflection pass.
+        if (!sim.veh && sim.cond === 2) {
+          if (!nextFlash) nextFlash = t + 2.5;
+          const age = t - nextFlash;
+          lightning = age > 0 ? .52 * (1 - exp(-age * 12)) ** 2 * exp(-age * 3.6) : 0;
+          if (age > 3) nextFlash = t + 5 + Math.random() * 7;
+        } else nextFlash = lightning = 0;
         const wind = hypot(sim.wx, sim.wy), storm = sim.cond === 2;
-        const factor = storm && wind ? max(1, 4 / wind) : 1;
+        const factor = storm && wind ? 4.5 / wind : 1;
         const v = sim.veh
-          ? storm ? [0, -8, 0] : wind ? [7*sim.wx/wind, 0, 7*sim.wy/wind] : [7, 0, 0]
-          : [wind ? sim.wx*factor : storm ? 4.6 : .84, storm ? -.38 : -7.6, wind ? sim.wy*factor : .45];
+          ? storm ? [0, -13, 0] : wind ? [11*sim.wx/wind, 0, 11*sim.wy/wind] : [11, 0, 0]
+          : [storm ? 6 + sim.wx*factor : 4.5, storm ? -11 : -9, storm ? sim.wy*factor : 1.6];
         // Preserve displacement across gusts; never multiply a new wind by page age.
         if (v.some((value, i) => value !== velocity[i])) {
           drift = add(drift, scale(velocity, t - gustStart));
@@ -4934,6 +5042,27 @@ void main(){
         spriteCount = 0;
         const hp = side ? sim.s_hp : sim.u_hp;
         const fx = sin(rig.yaw), fz = cos(rig.yaw);
+        if (!sim.veh && sim.cond) {
+          const speed = hypot(r.vx, r.vy);
+          if (speed > 2) {
+            const k = hq?.roverScale ?? visualScale;
+            const strength = min(1, (speed - 2) / 4);
+            for (const sideSign of [-1, 1]) {
+              const pivot = hq?.rover[sideSign < 0 ? 'wheelRL' : 'wheelRR'].pivot;
+              const track = abs(pivot?.[0] ?? .448) * k;
+              const axle = (pivot?.[2] ?? -.418) * k;
+              for (let i = 0; i < 10; i++) {
+                const f = (t * 4 + i * .1) % 1;
+                const offset = sideSign * (track + f * (.16 + .07 * sin(i * 7)));
+                const x = r.x + fz * offset + fx * axle - r.vx * f * .19;
+                const z = r.y - fx * offset + fz * axle - r.vy * f * .19;
+                const radius = .05 + .24 * f;
+                sprite(5, x, .04 + f * (.14 + .06 * cos(i * 4)), z, radius, radius * .72,
+                  strength * (1 - f) * .33, 0, 0);
+              }
+            }
+          }
+        }
         if (hp < 70) {
           const m = rig.chassis, size = sim.veh ? .35 : (hq?.roverScale ?? visualScale) / .62;
           const k = hypot(m[0], m[1], m[2]);
@@ -5407,11 +5536,11 @@ void main(){
       function measureHUD() {
         const badges = all('.badge').map((b) => b.getBoundingClientRect().bottom);
         const dockTop = $('#dock').getBoundingClientRect().top || innerHeight;
+        document.body.style.setProperty('--dock-top', dockTop + 'px');
         document.body.style.setProperty('--below-badges', max(...badges) + 8 + 'px');
         const raw = $('#kernel').getBoundingClientRect(), shield = $('#shieldKernel').getBoundingClientRect();
         const proof = $('#proofs');
         proof.style.setProperty('--below-kernel', shield.bottom + 8 + 'px');
-        proof.style.setProperty('--dock-top', dockTop + 'px');
         const drawer = proof.getBoundingClientRect();
         const right = {
           width: max(shield.width, drawer.width),
@@ -5689,6 +5818,7 @@ void main(){
           sky.float('flip', reflect ? -1 : 1);
           sky.float('clockTime', t);
           sky.float('storm', cloudCover);
+          sky.float('lightning', lightning);
           sky.float('shear', windShear);
           sky.vec2('cloudDrift', cloudDrift);
           sky.bind('grain', 3, grain);
@@ -5739,11 +5869,15 @@ void main(){
             if (sim.cond) {
               particles.int('weatherPass', sim.veh ? 2 : 1);
               particles.float('uTime', t - gustStart);
-              particles.float('shutter', sim.veh ? .11 : sim.cond === 2 ? .074 : .024);
+              particles.float('flowTime', t);
+              particles.vec3('weatherEye', eye);
+              particles.int('overview', +(camera === 'ISO'));
+              particles.float('shutter', camera === 'ISO' ? (sim.veh ? .52 : .20) : sim.veh ? .21 : .065);
               particles.vec3('drift', drift);
               particles.vec3('velocity', velocity);
               gl.bindVertexArray(weatherVAO);
-              const count = sim.veh ? (camera === 'ISO' ? 312 : 806) : weatherCount;
+              const count = sim.veh ? (camera === 'ISO' ? 220 : 1750)
+                : (camera === 'ISO' ? 620 : weatherCount) * (sim.cond === 2 ? 1 : .75);
               gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
             }
             gl.enable(gl.CULL_FACE);
@@ -5869,7 +6003,7 @@ void main(){
           windShear += (+(sim.veh && sim.cond === 1) - windShear) * blend;
           cloudDrift[0] -= dt * (.022 + .092 * windShear);
           cloudDrift[1] += dt * (.007 + .018 * cloudCover);
-          if (sim.cond) updateWeather(now * .001);
+          if (sim.cond || nextFlash) updateWeather(now * .001);
           const pose = renderPose(now, dt);
           presentGoal(pose.shield, now);
           if (sim.veh) {
@@ -5940,6 +6074,7 @@ void main(){
         if (sim.cond !== i) logEvent('Weather request · ' + conditions[i]);
         sim.cond = i;
         select('#weather', i);
+        if (!i) physics.hidden = true;
         command({ cond: i });
       }
       // Only send normalized axes. The 200 Hz plant owns both vehicles'
@@ -6124,18 +6259,18 @@ void main(){
         orbit.distance = clamp(orbit.distance * exp(e.deltaY * 0.001), sim.veh ? .34 : .89, 80);
       };
       const tour = [
-        [0, '8-Obs Swarm · Compare both trajectories', 0, 0, 0],
+        [0, '8-Obs Swarm · Compare both trajectories', 0, 1, 0],
         [8, 'Poison AI · Watch the shield correct the command', null, null, null, { fault: 1 }],
         [15, 'Pincer · Two converging hazards', 1, 1, 1],
-        [22, 'Overhead crate · Follow the impact reticle', null, 0, null, { drop: 1 }],
-        [30, 'Pop-Out · A late obstacle enters the lane', 2, 2, 0],
+        [22, 'Overhead crate · Follow the impact reticle', null, 1, null, { drop: 1 }],
+        [30, 'Pop-Out · A late obstacle enters the lane', 2, 1, 0],
         [37, 'CPU Bomb · Compare kernel timing', null, null, null, cpuLoad],
         [45, '3-Pursuer · Test the storm response', 3, 1, 2],
         [52, 'Kill AI · Watch for a HAM restart', null, null, null, { kill_ai: 1 }],
-        [60, 'Billiard · Inspect cross-traffic on wet pavement', 4, 0, 1],
+        [60, 'Billiard · Inspect cross-traffic on wet pavement', 4, 1, 1],
         [67, 'Forge Warrant · Watch the rejection counter', null, null, null, { tamper: 1 }],
-        [75, 'Chatter · Observe the braking response', 5, 2, 0],
-        [82, 'Final drop · Compare integrity and crashes', null, 0, null, { drop: 1 }],
+        [75, 'Chatter · Observe the braking response', 5, 1, 0],
+        [82, 'Final drop · Compare integrity and crashes', null, 1, null, { drop: 1 }],
       ];
       const flightCaptions = [
         'Aerial patrol · Compare both trajectories',
