@@ -215,7 +215,49 @@
       body.single #raw {
         left: 50%;
       }
-      body.zen > :not(#bay, #restore, dialog) {
+      #wreck {
+        position: fixed;
+        top: max(var(--badge-bottom, 0px), 24vh);
+        left: var(--inset, 0px);
+        width: calc(50vw - var(--inset, 0px));
+        text-align: center;
+        pointer-events: none;
+      }
+      body.single #wreck {
+        width: calc(100vw - var(--inset, 0px) - var(--right-inset, 0px));
+      }
+      #wreck section {
+        margin: auto;
+        width: min(340px, 94%);
+        padding: clamp(9px, 1.6vh, 16px) 6px;
+        background: linear-gradient(155deg, #941433c9, #300918d9);
+        border-color: #ff859975;
+        box-shadow: inset 0 1px #ffd2da29, 0 8px 22px #18000947;
+      }
+      #wreck strong {
+        color: #fff3f5;
+        font-size: clamp(13px, 1.3vw, 19px);
+        letter-spacing: 0.045em;
+      }
+      #wreckStats {
+        margin: 6px 0 10px;
+        font: 600 clamp(10px, 0.85vw, 12px) var(--mono);
+        color: #ffd0d8;
+      }
+      #respawn {
+        pointer-events: auto;
+        background: #ffe7ec;
+        color: #630e23;
+        font-weight: 700;
+        height: 30px;
+      }
+      #respawn:hover {
+        background: white;
+      }
+      #raw[hidden] ~ #wreck {
+        display: none;
+      }
+      body.zen > :not(#bay, #restore, #wreck, dialog) {
         display: none !important;
       }
       #restore {
@@ -1106,6 +1148,13 @@
     <button id="restore" class="glass" hidden>Restore HUD <kbd>H</kbd></button>
     <div id="raw" class="badge"></div>
     <div id="protected" class="badge"></div>
+    <div id="wreck" hidden>
+      <section class="glass" aria-labelledby="wreckTitle">
+        <strong id="wreckTitle" role="status">UNFILTERED AI DESTROYED</strong>
+        <div id="wreckStats"></div>
+        <button id="respawn" aria-keyshortcuts="r">Respawn [R]</button>
+      </section>
+    </div>
     <aside id="kernel" class="wing glass" hidden>
       <h2>
         <span data-icon="pulse"></span>KERNEL HUD<button data-close="K" aria-label="Hide kernel HUD">−</button>
@@ -1688,6 +1737,8 @@
           'p50 ' + (stats.p50_ns == null ? '—' : (num(stats.p50_ns) / 1000).toFixed(2)) + ' µs';
       }
       function paintHUD() {
+        $('#wreck').hidden = sim.u_hp > 0;
+        if (sim.u_hp <= 0) $('#wreckStats').textContent = '0% INTEGRITY · ' + sim.unfiltered.hits + ' CRASHES';
         for (const [id, r, hp] of [
           ['raw', sim.unfiltered, sim.u_hp],
           ['protected', sim.shield, sim.s_hp],
@@ -2828,7 +2879,6 @@ void main(){
       const visualScale = 0.62;
       const titanium = mat(0.095, 0.124, 0.153, 0.28, 0.84, 0, 9);
       const silver = mat(0.66, 0.73, 0.79, 0.27, 0.78, 0, 5);
-      const headlight = glow(white, 6.5);
       function wheelArch(side, z, paint) {
         // Recessed liner, rolled lip and outer fender follow the tire, not a box.
         const profile = [
@@ -2858,9 +2908,10 @@ void main(){
           prev = row;
         }
       }
-      function chassis(side) {
+      function chassis(side, powered = true) {
+        const headlight = powered ? glow(white, 6.5) : black;
         const paint = side ? silver : mat(0.29, 0.36, 0.42, 0.3, 0.76, 0, 5);
-        const signal = side ? green : warning;
+        const signal = !powered ? black : side ? green : warning;
         shell(
           [
             [0.125, 0.25, 0.55, 0.09],
@@ -2923,7 +2974,7 @@ void main(){
         box(0, 0.264, 0.676, 0.486, 0.082, 0.056, black, 0.024, 0.93);
         for (let k = -2; k <= 2; k++) box(k * 0.067, 0.269, 0.709, 0.015, 0.054, 0.01, steel);
         box(0, 0.359, -0.704, 0.54, 0.087, 0.025, black, 0.01);
-        box(0, 0.377, -0.721, 0.515, 0.029, 0.016, glow(red, 5), 0.006);
+        box(0, 0.377, -0.721, 0.515, 0.029, 0.016, powered ? glow(red, 5) : black, 0.006);
         box(0, 0.292, -0.678, 0.49, 0.034, 0.032, titanium, 0.014);
       }
       function tire() {
@@ -3059,6 +3110,7 @@ void main(){
       function buildModels() {
         models = {
           rovers: [0, 1].map((s) => staticMesh(() => chassis(s))),
+          wreck: staticMesh(() => chassis(0, false)),
           wheels: staticMesh(tire),
           rings: [0, 1].map((s) =>
             staticMesh(() => annulus(0, 0, 1.49, 0.115, glow(s ? mint : [1, 0.215, 0.012], 2.25), 0.011, 48))
@@ -3145,7 +3197,9 @@ void main(){
           // Suspend the body around axle height; tires stay in contact with the deck.
           local(0, 0.223 * k, 0, 0, rig.pitch, rig.roll, () => {
             local(0, -0.223 * k, 0, 0, 0, 0, () => {
-              instance(rig, models.rovers[side], k);
+              const wreck = !side && sim.u_hp <= 0;
+              instance(rig, wreck ? models.wreck : models.rovers[side], k);
+              if (wreck) return;
               local(0, 0.715 * k, 0, t * 5, 0, 0, () => instance(rig, models.sensors[side], k));
               for (const s of [-1, 1]) point(rig, pos(s * 0.24 * k, 0.34 * k, 0.85 * k), white, 0.29, 1.16);
               point(rig, pos(0, 0.24 * k, -0.811 * k), red, 0.16, 0.72);
@@ -3744,6 +3798,13 @@ void main(){
         wingWidths[0] = wings[0].width;
         wingWidths[1] = wings[1].width;
         const badges = all('.badge').map((b) => b.getBoundingClientRect().bottom);
+        const banner = $('#wreck').style;
+        // On narrow screens the instrument panels occupy nearly a full half-view.
+        const stacked = innerWidth <= 760;
+        const panelBottom = stacked ? max(wings[0].bottom, sides.length === 1 ? wings[1].bottom : 0) : 0;
+        banner.setProperty('--badge-bottom', max(...badges, panelBottom) + 10 + 'px');
+        banner.setProperty('--inset', (stacked ? 0 : wings[0].right) + 'px');
+        banner.setProperty('--right-inset', (!stacked && wings[1].width ? innerWidth - wings[1].left : 0) + 'px');
         const top = max(...badges, ...wings.map((w) => w.bottom));
         topEdge = (top + 8) / innerHeight;
         bottomEdge = (($('#dock').getBoundingClientRect().top || innerHeight) - 12) / innerHeight;
@@ -4144,7 +4205,7 @@ void main(){
       const drop = () => command({ drop: 1 });
       $('#drop').onclick = drop;
       all('[data-attack]').forEach((b) => (b.onclick = () => command({ [b.dataset.attack]: 1 })));
-      $('#reset').onclick = () => {
+      $('#respawn').onclick = $('#reset').onclick = () => {
         stopDemo();
         releaseKeys();
         clearTimeout(brakeTimer);
@@ -4158,6 +4219,7 @@ void main(){
       };
       window.addEventListener('keydown', (e) => {
         if (dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target.isContentEditable || e.target.matches?.('input, textarea, select')) return;
         const k = e.key.toLowerCase();
         if (keyMap[k] || k === ' ') e.preventDefault();
         if (e.repeat) return;
@@ -4165,6 +4227,7 @@ void main(){
           held.add(k);
           updateDrive();
         } else if (k === 'k' || k === 'p') toggleWing(k.toUpperCase());
+        else if (k === 'r') $('#reset').click();
         else if (k === 'f') setViewport((viewport + 1) % views.length);
         else if (k === 'h') toggleZen();
         else if (['1', '2', '3'].includes(k)) setCamera(+k - 1);

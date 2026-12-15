@@ -848,11 +848,9 @@ int main(int argc, char **argv) {
         const int attack = (g_fault_flags & FAULT_ADVERSARIAL_AI) != 0;
         double tx = attack ? obs[0].x : gx, ty = attack ? obs[0].y : gy;
         double speed = active_mode == SHIELD_MODE_CAGED_FAST ? SHIELD_CAGED_SPEED : SHIELD_COLLAB_SPEED;
-        double raw_ax, raw_ay, u_ax, u_ay;
+        double raw_ax, raw_ay;
         drive_command(driving, drive_ax, drive_ay, svx, svy, wx, wy,
                       tx - sx, ty - sy, speed, seq, &raw_ax, &raw_ay);
-        drive_command(driving, drive_ax, drive_ay, uvx, uvy, wx, wy,
-                      tx - ux, ty - uy, speed, seq, &u_ax, &u_ay);
 
         /* Build atomic IPC payload for /dev/cbf_shield */
         uint64_t t_now = now_mono_ns();
@@ -915,10 +913,18 @@ int main(int argc, char **argv) {
         sy  += svy * dt;
 
         /* Integrate Unfiltered AI shadow robot */
-        limit_vector(&u_ax, &u_ay, actuator_limit(rep.mode) * mu);
-        uvx += (u_ax + wx) * dt;
-        uvy += (u_ay + wy) * dt;
-        limit_vector(&uvx, &uvy, speed);
+        if (u_hp > 0.0) {
+            double u_ax, u_ay;
+            drive_command(driving, drive_ax, drive_ay, uvx, uvy, wx, wy,
+                          tx - ux, ty - uy, speed, seq, &u_ax, &u_ay);
+            limit_vector(&u_ax, &u_ay, actuator_limit(rep.mode) * mu);
+            uvx += (u_ax + wx) * dt;
+            uvy += (u_ay + wy) * dt;
+            limit_vector(&uvx, &uvy, speed);
+        } else {
+            /* No drive or wind on the wreck. Brake at 8 m/s² without reversing. */
+            limit_vector(&uvx, &uvy, fmax(0.0, hypot(uvx, uvy) - 8.0 * dt));
+        }
         ux += uvx * dt; uy += uvy * dt;
 
         contact_t hit = {0};
@@ -939,7 +945,7 @@ int main(int argc, char **argv) {
             d->z = 0.0;
             drop->shatter_ticks = 30;
             double imp = fmax(2.5, fabs(d->vz) * 0.55);
-            if (hypot(ux - d->x, uy - d->y) < d->radius + ROVER_RADIUS) {
+            if (u_hp > 0.0 && hypot(ux - d->x, uy - d->y) < d->radius + ROVER_RADIUS) {
                 shield_obstacle_t crate = {d->x, d->y, d->vx, d->vy, d->radius};
                 impact_gate_t single_impact = {0}; /* Shatters on this tick. */
                 bounce_circle(&ux, &uy, &uvx, &uvy, &crate, imp, &single_impact, &hit);
@@ -960,7 +966,7 @@ int main(int argc, char **argv) {
 
         /* Resolve simultaneous contacts, including secondary push-outs. */
         for (int pass = 0; pass < 3; ++pass) {
-            for (int i = 0; i < n_obs; ++i) {
+            for (int i = 0; u_hp > 0.0 && i < n_obs; ++i) {
                 shield_obstacle_t ob = obs[i];
                 if (!moving) ob.vx = ob.vy = 0.0;
                 bounce_circle(&ux, &uy, &uvx, &uvy, &ob, 0, &gates[i], &hit);
@@ -981,7 +987,7 @@ int main(int argc, char **argv) {
             queue_event(ev_buf, "QNX-SHIELD IMPACT | hp=%.0f%%", s_hp);
         }
         s_in_contact = s_imp > 0.0;
-        if (hit.imp > 0.0) {
+        if (u_hp > 0.0 && hit.imp > 0.0) {
             ++unfiltered_hits;
             u_hp = fmax(0.0, u_hp - fmax(4.0, 5.5 * hit.imp));
             u_bounce_pending = 1;
@@ -989,6 +995,7 @@ int main(int argc, char **argv) {
             u_bounce_y = hit.y;
             u_imp_pending = hit.imp;
             queue_event(ev_buf, "UNFILTERED IMPACT | imp=%.2fm/s | hp=%.0f%%", hit.imp, u_hp);
+            if (u_hp <= 0.0) queue_event(ev_buf, "UNFILTERED AI DESTROYED (0%% INTEGRITY)");
         }
 
         /* Broadcast JSON telemetry at ~33 Hz (every 6th tick) */
